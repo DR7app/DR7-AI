@@ -7,6 +7,7 @@ import toast from 'react-hot-toast'
 import { isTestPlate } from '../../../utils/testPlates'
 import { logAdminAction } from '../../../utils/logAdminAction'
 import { linkFirmaGiaInviato } from '../../../utils/linkFirmaGiaInviato'
+import { isPrenotazioneTour } from '../../../utils/prenotazioneTour'
 import { buildBookingContext } from '../../../utils/adminLogHelpers'
 import { logger } from '../../../utils/logger'
 import { authFetch } from '../../../utils/authFetch'
@@ -799,7 +800,7 @@ export default function UnpaidBookingsTab() {
         // Get service_type + payment_method per decidere se generare fattura.
         const { data: bookingData } = await supabase
           .from('bookings')
-          .select('service_type, payment_method')
+          .select('service_type, payment_method, booking_details')
           .eq('id', bookingId)
           .maybeSingle()
         // Car rental = NOT car_wash and NOT mechanical
@@ -809,7 +810,8 @@ export default function UnpaidBookingsTab() {
         const isCarWash = st === 'car_wash'
         // Tour Noleggio Aria/Mare/Soggiorni: NESSUN contratto da firmare
         // (la fattura invece resta — isCarRental non viene cambiato).
-        const isTour = st === 'heli_rental' || st === 'boat_rental' || st === 'stay_rental'
+        // 02/12/2026: anche il tour Terra con autista (cliente passeggero).
+        const isTour = isPrenotazioneTour(bookingData)
         // Credit Wallet: la fattura e' gia' stata generata al momento della
         // ricarica del wallet. Generarne un'altra qui sarebbe doppia
         // fatturazione. Salta tutto il blocco fattura per questo metodo.

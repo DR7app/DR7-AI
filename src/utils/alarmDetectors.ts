@@ -20,6 +20,7 @@
  *     catalogo senza detector restano dichiarate mute.
  */
 import { getRomeDateComponents } from './timezoneUtils'
+import { isPrenotazioneTour } from './prenotazioneTour'
 import type { AlarmPriority, AlarmThresholdUnit } from '../data/alarmCatalog'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -420,7 +421,8 @@ const contract_unsigned: Detector = (cfg, ctx) => {
     const dopo = cfg.threshold_unit === 'minutes_after'
     return ctx.bookings
         .filter(b => {
-            if (!isNoleggio(b) || !isViva(b)) return false
+            // 02/12/2026: tour con autista = nessun contratto da firmare.
+            if (!isNoleggio(b) || !isViva(b) || isPrenotazioneTour(b)) return false
             const firma = ctx.firme.get(b.id)
             if (!firma || firma.signed_at) return false
             return dopo ? passatoDaMaRecente(ritiroAt(b), ctx.now, ms) : entroPrima(ritiroAt(b), ctx.now, ms)
@@ -432,7 +434,8 @@ const contract_second_signature_missing: Detector = (cfg, ctx) => {
     const ms = sogliaMs(cfg)
     return ctx.bookings
         .filter(b => {
-            if (!isNoleggio(b) || !isViva(b)) return false
+            // 02/12/2026: tour con autista = nessun contratto da firmare.
+            if (!isNoleggio(b) || !isViva(b) || isPrenotazioneTour(b)) return false
             if (!entroPrima(ritiroAt(b), ctx.now, ms)) return false
             const d = (b.booking_details || {}) as Record<string, unknown>
             const haSecondo = !!primo(d, ['second_driver_name', 'second_driver', 'secondo_guidatore'])
@@ -447,7 +450,8 @@ const contract_second_signature_missing: Detector = (cfg, ctx) => {
 const contract_changed_after_sign: Detector = (_cfg, ctx) => {
     const hits: AlarmHit[] = []
     for (const b of ctx.bookings) {
-        if (!isNoleggio(b) || !isViva(b)) continue
+        // 02/12/2026: tour con autista = nessun contratto da firmare.
+        if (!isNoleggio(b) || !isViva(b) || isPrenotazioneTour(b)) continue
         const firma = ctx.firme.get(b.id)
         if (!firma?.signed_at) continue
         const modificata = tempo(b.updated_at)

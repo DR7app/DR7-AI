@@ -15,6 +15,7 @@ import { funzioneFerma } from './utils/systemControl'
 import { classificaRispostaGreenApi, classificaEccezioneGreenApi, leggiCorpo, rigaLogWhatsapp, type EsitoGreenApi } from './utils/esitoGreenApi'
 import { percorsoStorage } from '../../src/utils/percorsoStorage'
 import { nellaLinguaDelTelefono } from './utils/i18n'
+import { isPrenotazioneTour } from '../../src/utils/prenotazioneTour'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY!
@@ -1171,7 +1172,8 @@ export const handler: Handler = async (event) => {
             if (rentalGross < 0) rentalGross = 0 // Safety check
 
             // 1. Vehicle Rental Item — i Tour Aria/Mare NON sono "giorni": è 1 tour a N posti.
-            const isTourInv = ['heli_rental', 'boat_rental', 'stay_rental'].includes(booking.service_type || '')
+            // 02/12/2026: anche il tour Terra con autista e' "Tour", non giorni di noleggio.
+            const isTourInv = isPrenotazioneTour(booking)
             const seatCountInv = bookingDetails.seat_count || (Array.isArray(bookingDetails.passengers) ? bookingDetails.passengers.length : 1)
             const rentalDesc = isTourInv
                 ? `Tour ${booking.vehicle_name} - ${seatCountInv} posto/i`

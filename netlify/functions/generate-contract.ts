@@ -13,6 +13,7 @@ import { funzioneFerma, businessDaServiceType } from './utils/systemControl'
 import { percorsoStorage } from '../../src/utils/percorsoStorage'
 import { tariffaSforoKm, kmInclusiContratto } from '../../src/utils/sforoKmContratto'
 import { nellaLinguaDelTelefono } from './utils/i18n'
+import { isPrenotazioneTour } from '../../src/utils/prenotazioneTour'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY!
@@ -641,6 +642,12 @@ export const handler: Handler = async (event) => {
         if (svcType === 'car_wash' || svcType === 'mechanical_service' || svcType === 'mechanical') {
             console.log(`[generate-contract] Skipping — service_type=${svcType} is not a car rental`)
             return { statusCode: 200, body: JSON.stringify({ success: false, skipped: true, reason: `Contratto non necessario per ${svcType}` }) }
+        }
+        // 02/12/2026 (direzione): tour (Aria/Mare/Soggiorni o Terra con autista)
+        // = il cliente e' passeggero, nessun contratto da firmare.
+        if (isPrenotazioneTour(booking)) {
+            console.log(`[generate-contract] Skipping — booking ${bookingId} e' un tour con autista`)
+            return { statusCode: 200, body: JSON.stringify({ success: false, skipped: true, reason: 'Contratto non necessario per un tour con autista' }) }
         }
 
         // 2. Fetch Customer Data

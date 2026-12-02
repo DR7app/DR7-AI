@@ -7,6 +7,7 @@ import { funzioneFerma, businessDaServiceType } from './utils/systemControl'
 import { langFromPhone, nellaLinguaDelTelefono } from './utils/i18n'
 import { loadBusinessConfig } from './utils/businessConfig'
 import { normalizzaInvioContratto, istanteInvioContratto, scadenzaLinkFirma } from '../../src/utils/invioContratto'
+import { isPrenotazioneTour } from '../../src/utils/prenotazioneTour'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY!
@@ -202,7 +203,7 @@ export const handler: Handler = async (event) => {
         if (guardBookingId) {
             const { data: bookingRow } = await supabase
                 .from('bookings')
-                .select('status, service_type, pickup_date, appointment_date')
+                .select('status, service_type, pickup_date, appointment_date, booking_details')
                 .eq('id', guardBookingId)
                 .maybeSingle()
             serviceTypeFirma = bookingRow?.service_type || null
@@ -224,6 +225,16 @@ export const handler: Handler = async (event) => {
                 return {
                     statusCode: 409,
                     body: JSON.stringify({ error: 'Prenotazione annullata — il link di firma non viene inviato.' })
+                }
+            }
+            // 02/12/2026 (direzione): tour con autista (anche Terra) = il cliente
+            // e' passeggero, nessun link di firma (vale per invio programmato,
+            // Segna Pagato, Rinvia e callback di pagamento).
+            if (isPrenotazioneTour(bookingRow)) {
+                console.log(`[signature-init] Booking ${guardBookingId} e' un tour con autista — nessun link di firma`)
+                return {
+                    statusCode: 409,
+                    body: JSON.stringify({ error: 'Tour con autista — il contratto non va firmato.' })
                 }
             }
         }

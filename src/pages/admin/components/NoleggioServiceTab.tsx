@@ -1014,6 +1014,9 @@ function ToursView({ serviceType, labels }: { serviceType: NoleggioServiceType; 
   const [tourPayStatus, setTourPayStatus] = useState('pending') // Da Saldare
   const [tourPayMethod, setTourPayMethod] = useState('')
   const [tourConfirm, setTourConfirm] = useState(false) // Conferma Prenotazione
+  // 02/12/2026 (direzione): tour Terra con autista = il cliente e' passeggero,
+  // NESSUN contratto da firmare (regola in utils/prenotazioneTour.ts).
+  const [tourConAutista, setTourConAutista] = useState(true)
   const tourPaymentMethods = usePaymentMethods(serviceType)
   // 17/09/2026 (direzione): Credit Wallet = codice di autorizzazione via email
   // al cliente, appena si sceglie il metodo e di nuovo prima di salvare.
@@ -1154,7 +1157,7 @@ function ToursView({ serviceType, labels }: { serviceType: NoleggioServiceType; 
     return assets.find(a => a.id === assetId)
   }
 
-  function clearCart() { setCartDep(null); setCartSeats(new Set()); setCust({ name: '', phone: '' }); setSeatNames({}); setSeatPhones({}); setTourNote(''); setTourPriceOverride(''); setTourPayStatus('pending'); setTourPayMethod(''); setTourConfirm(false) }
+  function clearCart() { setCartDep(null); setCartSeats(new Set()); setCust({ name: '', phone: '' }); setSeatNames({}); setSeatPhones({}); setTourNote(''); setTourPriceOverride(''); setTourPayStatus('pending'); setTourPayMethod(''); setTourConfirm(false); setTourConAutista(true) }
 
   // Crea la prenotazione dai posti nel carrello e li assegna al cliente.
   // booking confirmed + payment_status pending => posti ROSSI (non pagati).
@@ -1193,7 +1196,7 @@ function ToursView({ serviceType, labels }: { serviceType: NoleggioServiceType; 
     if (esitoWallet === null) { setBooking(false); return false }
     const passengersDetail = chosen.map(s => ({ seat: s.seat_label, name: (seatNames[s.id] || '').trim() || cust.name.trim(), phone: (seatPhones[s.id] || '').trim() || undefined }))
     const passengersLabel = passengersDetail.map(p => `Posto ${p.seat}: ${p.name}`).join('\n')
-    const dettagliPrenotazione = { tour_departure_id: dep.id, ...(selectedAsset?.id ? { vehicle_id: selectedAsset.id } : {}), seats: labelsStr, seat_count: chosen.length, passengers: passengersDetail, note: tourNote.trim() || null, ...(dep.duration_minutes ? { duration_minutes: dep.duration_minutes } : {}), ...(dep.duration_label ? { duration_label: dep.duration_label } : {}), manually_confirmed: tourConfirm, ...(tourConfirm ? { manually_confirmed_at: new Date().toISOString() } : {}), ...perBookingDetails(esitoWallet) }
+    const dettagliPrenotazione = { tour_departure_id: dep.id, ...(selectedAsset?.id ? { vehicle_id: selectedAsset.id } : {}), seats: labelsStr, seat_count: chosen.length, passengers: passengersDetail, note: tourNote.trim() || null, ...(dep.duration_minutes ? { duration_minutes: dep.duration_minutes } : {}), ...(dep.duration_label ? { duration_label: dep.duration_label } : {}), ...(isTerra ? { con_autista: tourConAutista } : {}), manually_confirmed: tourConfirm, ...(tourConfirm ? { manually_confirmed_at: new Date().toISOString() } : {}), ...perBookingDetails(esitoWallet) }
     const { data: bk, error: be } = await supabase.from('bookings').insert({
       service_type: serviceType,
       vehicle_name: selectedAsset?.name || labels.title,
@@ -1770,6 +1773,12 @@ function ToursView({ serviceType, labels }: { serviceType: NoleggioServiceType; 
                         </div>
                       </div>
                       {isNexiPbl(tourPayMethod) && tourPayStatus === 'pending' && <p className="text-[11px] text-theme-text-muted">Verrà generato e inviato il link di pagamento Nexi al cliente.</p>}
+                      {isTerra && (
+                        <label className="flex items-center gap-2 text-xs text-theme-text-secondary cursor-pointer">
+                          <input type="checkbox" checked={tourConAutista} onChange={e => setTourConAutista(e.target.checked)} />
+                          Con autista (il cliente non guida: nessun contratto da firmare)
+                        </label>
+                      )}
                       <label className="flex items-center gap-2 text-xs text-theme-text-secondary cursor-pointer">
                         <input type="checkbox" checked={tourConfirm} onChange={e => setTourConfirm(e.target.checked)} />
                         Conferma Prenotazione (invia messaggio di conferma al cliente)
@@ -1912,6 +1921,12 @@ function ToursView({ serviceType, labels }: { serviceType: NoleggioServiceType; 
               <label className="text-xs text-theme-text-muted">Note (opzionale)</label>
               <textarea className={INPUT_CLS} rows={2} placeholder="Percorso, punto di incontro, autista…" value={tourNote} onChange={e => setTourNote(e.target.value)} />
             </div>
+            {isTerra && (
+              <label className="flex items-center gap-2 text-xs text-theme-text-secondary cursor-pointer">
+                <input type="checkbox" checked={tourConAutista} onChange={e => setTourConAutista(e.target.checked)} />
+                Con autista (il cliente non guida: nessun contratto da firmare)
+              </label>
+            )}
             <label className="flex items-center gap-2 text-xs text-theme-text-secondary cursor-pointer">
               <input type="checkbox" checked={tourConfirm} onChange={e => setTourConfirm(e.target.checked)} />
               Conferma Prenotazione (invia messaggio di conferma al cliente)

@@ -15,6 +15,7 @@ import { funzioneFerma } from './utils/systemControl';
 import { decidiPagamentoTardivo, TOLLERANZA_SCADENZA_MS, type EsitoPagamentoTardivo } from './utils/pagamentoTardivo';
 import { sostituisciLinkInAttesa } from './utils/linkInAttesa';
 import { nettoVoce, giaFatturato, daFatturare } from '../../src/utils/fatturazioneVoci';
+import { isPrenotazioneTour } from '../../src/utils/prenotazioneTour';
 
 // Interruttore System Control: WhatsApp spento = avviso admin saltato, il
 // pagamento resta registrato e tutto il resto prosegue.
@@ -1774,7 +1775,9 @@ const handler: Handler = async (event) => {
                     try {
                     const baseUrl = process.env.URL || 'https://platform.dr7ai.com';
                     // Tour Noleggio Aria/Mare/Soggiorni: NESSUN contratto da firmare.
-                    const isTourBooking = ['heli_rental', 'boat_rental', 'stay_rental'].includes(booking.service_type || '');
+                    // 02/12/2026: anche i tour Terra con autista (car_rental con
+                    // tour_departure_id): il cliente e' passeggero, non firma.
+                    const isTourBooking = isPrenotazioneTour(booking);
                     // 26/09/2026 (direzione): se il cliente ha gia' un link di
                     // firma valido (prenotazione Confermata da saldare: il link
                     // parte alla conferma) o ha gia' firmato, il pagamento NON
@@ -1797,7 +1800,7 @@ const handler: Handler = async (event) => {
                         .limit(1);
                     const linkGiaInviato = !!contrattoFirmato?.signed_pdf_url || (linkValidi || []).length > 0;
                     if (isTourBooking) {
-                        console.log('[nexi-payment-callback] Tour Aria/Mare/Soggiorni — nessun contratto da firmare');
+                        console.log('[nexi-payment-callback] Tour (Aria/Mare/Soggiorni o Terra con autista) — nessun contratto da firmare');
                     } else if (linkGiaInviato) {
                         console.log(`[nexi-payment-callback] Link firma gia' inviato o contratto firmato (booking ${booking.id}) — niente nuovo contratto ne' link`);
                     } else {
