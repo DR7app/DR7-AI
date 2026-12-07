@@ -18,6 +18,10 @@ import { listCardsFromMetadata } from '../../../utils/nexiCards'
 import ClientStatusBadge from '../../../components/ClientStatusBadge'
 import GestisciMenu from './GestisciMenu'
 import ClientiWhatsappCard from './ClientiWhatsappCard'
+import lazyWithRetry from '../../../utils/lazyWithRetry'
+import { Suspense } from 'react'
+// 07/12/2026: prevendite nella scheda cliente; caricata solo quando si apre la scheda.
+const PrevenditeClienteSezione = lazyWithRetry(() => import('./PrevenditeClienteSezione'))
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { useClientStatus } from '../../../contexts/ClientStatusContext'
 import { useSingleFlight } from '../../../hooks/useSingleFlight'
@@ -2548,6 +2552,14 @@ export default function CustomersTab() {
                   </div>
                 )
               })()}
+
+              {/* Prevendite del cliente (07/12/2026) */}
+              <Suspense fallback={null}>
+                <PrevenditeClienteSezione
+                  ids={[viewingCustomerDetails.id, viewingCustomerDetails.user_id]}
+                  email={viewingCustomerDetails.email}
+                />
+              </Suspense>
 
               {/* Note */}
               {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}

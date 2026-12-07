@@ -402,10 +402,6 @@ export default function PrevenditeTab({ vista: vistaIniziale = 'catalogo' }: { v
   const [filtroVenduti, setFiltroVenduti] = useState<FiltroVenduti>('tutte')
   const [ricercaVenduti, setRicercaVenduti] = useState('')
   const [dettaglio, setDettaglio] = useState<PrevenditaCliente | null>(null)
-  const [movimenti, setMovimenti] = useState<Movimento[]>([])
-  const [movimentiCaricamento, setMovimentiCaricamento] = useState(false)
-  const [prenotazioni, setPrenotazioni] = useState<Record<string, { vehicle_name: string | null; pickup_date: string | null; status: string | null; price_total: number | null }>>({})
-  const [residuiBozza, setResiduiBozza] = useState('')
 
   // Vendita manuale (sportello)
   const [modaleVendita, setModaleVendita] = useState(false)
@@ -491,38 +487,6 @@ export default function PrevenditeTab({ vista: vistaIniziale = 'catalogo' }: { v
   useEffect(() => { caricaCatalogo(); caricaFlotta() }, [caricaCatalogo, caricaFlotta])
   useEffect(() => { if (vista === 'venduti') { caricaVenduti(); caricaClienti() } }, [vista, caricaVenduti, caricaClienti])
   useEffect(() => { if (vista === 'popup') caricaConfig() }, [vista, caricaConfig])
-
-  // Registro movimenti + prenotazioni collegate del pacchetto aperto.
-  useEffect(() => {
-    if (!dettaglio) { setMovimenti([]); setPrenotazioni({}); return }
-    let annullato = false
-    const run = async () => {
-      setMovimentiCaricamento(true)
-      const { data } = await supabase
-        .from('prevendite_movimenti')
-        .select('*')
-        .eq('prevendita_cliente_id', dettaglio.id)
-        .order('created_at', { ascending: false })
-      if (annullato) return
-      const movs = (data || []) as Movimento[]
-      setMovimenti(movs)
-      const ids = [...new Set(movs.map(m => m.booking_id).filter(Boolean))] as string[]
-      if (ids.length) {
-        const { data: bks } = await supabase
-          .from('bookings')
-          .select('id, vehicle_name, pickup_date, status, price_total')
-          .in('id', ids)
-        if (annullato) return
-        const mappa: typeof prenotazioni = {}
-        for (const b of bks || []) mappa[b.id] = b
-        setPrenotazioni(mappa)
-      }
-      setMovimentiCaricamento(false)
-      setResiduiBozza(String(Math.max(0, dettaglio.utilizzi_iniziali - dettaglio.utilizzi_usati)))
-    }
-    run()
-    return () => { annullato = true }
-  }, [dettaglio])
 
   // ─── Catalogo: salvataggio ─────────────────────────────────────────────────
 
@@ -782,62 +746,6 @@ export default function PrevenditeTab({ vista: vistaIniziale = 'catalogo' }: { v
   }
 
   // ─── Venduti: azioni ───────────────────────────────────────────────────────
-
-  async function ripristinaUtilizzo(m: Movimento) {
-    if (!confirm('Rimettere questo utilizzo a disposizione del cliente?')) return
-    const { data, error } = await supabase.rpc('prevendita_ripristina', {
-      p_movimento_id: m.id,
-      p_note: 'Ripristinato dal gestionale',
-      p_creato_da: 'gestionale',
-    })
-    if (error || !data?.ok) return toast.error(data?.errore || 'Ripristino non riuscito')
-    toast.success('Utilizzo ripristinato')
-    await ricaricaDettaglio()
-  }
-
-  async function salvaResidui() {
-    if (!dettaglio) return
-    const n = Number(residuiBozza)
-    if (isNaN(n) || n < 0) return toast.error('Numero di utilizzi non valido')
-    const { data, error } = await supabase.rpc('prevendita_rettifica', {
-      p_prevendita_cliente_id: dettaglio.id,
-      p_utilizzi_residui: n,
-      p_note: `Residui portati a ${n} dal gestionale`,
-      p_creato_da: 'gestionale',
-    })
-    if (error || !data?.ok) return toast.error(data?.errore || 'Rettifica non riuscita')
-    toast.success(`Utilizzi residui: ${n}`)
-    await ricaricaDettaglio()
-  }
-
-  async function cambiaStato(pc: PrevenditaCliente, nuovo: 'attiva' | 'bloccata') {
-    const { error } = await supabase.from('prevendite_clienti').update({ stato: nuovo }).eq('id', pc.id)
-    if (error) return toast.error('Modifica non riuscita')
-    toast.success(nuovo === 'bloccata' ? 'Prevendita bloccata' : 'Prevendita sbloccata')
-    await caricaVenduti()
-    if (dettaglio?.id === pc.id) setDettaglio({ ...dettaglio, stato: nuovo })
-  }
-
-  async function salvaScadenza(pc: PrevenditaCliente, nuova: string) {
-    const iso = nuova ? new Date(`${nuova}T23:59:59`).toISOString() : null
-    const { error } = await supabase.from('prevendite_clienti').update({ data_scadenza: iso }).eq('id', pc.id)
-    if (error) return toast.error('Scadenza non aggiornata')
-    toast.success('Scadenza aggiornata')
-    await caricaVenduti()
-    if (dettaglio?.id === pc.id) setDettaglio({ ...dettaglio, data_scadenza: iso })
-  }
-
-  async function salvaNote(pc: PrevenditaCliente, note: string) {
-    await supabase.from('prevendite_clienti').update({ note_admin: note || null }).eq('id', pc.id)
-    toast.success('Note salvate')
-  }
-
-  async function ricaricaDettaglio() {
-    if (!dettaglio) return
-    const { data } = await supabase.from('prevendite_clienti').select('*').eq('id', dettaglio.id).maybeSingle()
-    if (data) setDettaglio(data as PrevenditaCliente)
-    await caricaVenduti()
-  }
 
   // Vendita allo sportello: stessa fotografia delle regole dell'acquisto online.
   async function vendiManuale() {
@@ -1776,179 +1684,309 @@ export default function PrevenditeTab({ vista: vistaIniziale = 'catalogo' }: { v
 
       {/* ═══ DETTAGLIO PACCHETTO VENDUTO ═══ */}
       {dettaglio && (
-        <div className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-sm flex items-start justify-center p-4 overflow-y-auto">
-          <div className="bg-theme-bg-secondary border border-theme-border rounded-xl w-full max-w-4xl my-8">
-            <div className="p-6 border-b border-theme-border flex items-start justify-between gap-4">
-              <div>
-                <h3 className="text-lg font-bold text-theme-text-primary">{dettaglio.nome}</h3>
-                <p className="text-sm text-theme-text-muted mt-1">
-                  {dettaglio.customer_nome || '—'} · {dettaglio.customer_email || '—'}
-                  {dettaglio.customer_telefono ? ` · ${dettaglio.customer_telefono}` : ''}
-                </p>
-              </div>
-              <button onClick={() => setDettaglio(null)} className="text-theme-text-muted hover:text-theme-text-primary">Chiudi</button>
-            </div>
+        <DettaglioPrevenditaVenduta
+          key={dettaglio.id}
+          pc={dettaglio}
+          notaCatalogo={diversoDalCatalogo(dettaglio)}
+          onClose={() => setDettaglio(null)}
+          onAggiornata={aggiornata => { caricaVenduti(); setDettaglio(aggiornata) }}
+        />
+      )}
+    </div>
+  )
+}
 
-            <div className="p-6 space-y-6">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                {[
-                  { l: 'Pagato', v: euro(dettaglio.prezzo_pagato) },
-                  { l: 'Utilizzi iniziali', v: String(dettaglio.utilizzi_iniziali) },
-                  { l: 'Utilizzati', v: String(dettaglio.utilizzi_usati) },
-                  { l: 'Disponibili', v: String(Math.max(0, dettaglio.utilizzi_iniziali - dettaglio.utilizzi_usati)) },
-                ].map(k => (
-                  <div key={k.l} className="bg-theme-bg-tertiary border border-theme-border rounded-lg p-4">
-                    <div className="text-xs text-theme-text-muted">{k.l}</div>
-                    <div className="text-xl font-bold text-theme-text-primary mt-1">{k.v}</div>
-                  </div>
+// ─── Dettaglio di una prevendita venduta ─────────────────────────────────────
+// 07/12/2026: un componente solo, aperto da Prevendite Vendute e dalla scheda
+// cliente (Dettagli Cliente Completi). Stesse azioni da entrambe le parti.
+
+export type { PrevenditaCliente }
+export { BadgeStato }
+
+export function DettaglioPrevenditaVenduta({ pc: dettaglio, notaCatalogo = null, onClose, onAggiornata, onEliminata }: {
+  pc: PrevenditaCliente
+  /** "Diverso dal catalogo (...)": lo calcola chi ha il catalogo caricato. */
+  notaCatalogo?: string | null
+  onClose: () => void
+  onAggiornata: (pc: PrevenditaCliente) => void
+  onEliminata?: () => void
+}) {
+  const [movimenti, setMovimenti] = useState<Movimento[]>([])
+  const [movimentiCaricamento, setMovimentiCaricamento] = useState(false)
+  const [prenotazioni, setPrenotazioni] = useState<Record<string, { vehicle_name: string | null; pickup_date: string | null; status: string | null; price_total: number | null }>>({})
+  const [residuiBozza, setResiduiBozza] = useState('')
+
+  // Registro movimenti + prenotazioni collegate del pacchetto aperto.
+  useEffect(() => {
+    let annullato = false
+    const run = async () => {
+      setMovimentiCaricamento(true)
+      const { data } = await supabase
+        .from('prevendite_movimenti')
+        .select('*')
+        .eq('prevendita_cliente_id', dettaglio.id)
+        .order('created_at', { ascending: false })
+      if (annullato) return
+      const movs = (data || []) as Movimento[]
+      setMovimenti(movs)
+      const ids = [...new Set(movs.map(m => m.booking_id).filter(Boolean))] as string[]
+      if (ids.length) {
+        const { data: bks } = await supabase
+          .from('bookings')
+          .select('id, vehicle_name, pickup_date, status, price_total')
+          .in('id', ids)
+        if (annullato) return
+        const mappa: typeof prenotazioni = {}
+        for (const b of bks || []) mappa[b.id] = b
+        setPrenotazioni(mappa)
+      }
+      setMovimentiCaricamento(false)
+      setResiduiBozza(String(Math.max(0, dettaglio.utilizzi_iniziali - dettaglio.utilizzi_usati)))
+    }
+    run()
+    return () => { annullato = true }
+  }, [dettaglio])
+
+  async function ripristinaUtilizzo(m: Movimento) {
+    if (!confirm('Rimettere questo utilizzo a disposizione del cliente?')) return
+    const { data, error } = await supabase.rpc('prevendita_ripristina', {
+      p_movimento_id: m.id,
+      p_note: 'Ripristinato dal gestionale',
+      p_creato_da: 'gestionale',
+    })
+    if (error || !data?.ok) return toast.error(data?.errore || 'Ripristino non riuscito')
+    toast.success('Utilizzo ripristinato')
+    await ricaricaDettaglio()
+  }
+
+  async function salvaResidui() {
+    const n = Number(residuiBozza)
+    if (isNaN(n) || n < 0) return toast.error('Numero di utilizzi non valido')
+    const { data, error } = await supabase.rpc('prevendita_rettifica', {
+      p_prevendita_cliente_id: dettaglio.id,
+      p_utilizzi_residui: n,
+      p_note: `Residui portati a ${n} dal gestionale`,
+      p_creato_da: 'gestionale',
+    })
+    if (error || !data?.ok) return toast.error(data?.errore || 'Rettifica non riuscita')
+    toast.success(`Utilizzi residui: ${n}`)
+    await ricaricaDettaglio()
+  }
+
+  async function cambiaStato(pc: PrevenditaCliente, nuovo: 'attiva' | 'bloccata') {
+    const { error } = await supabase.from('prevendite_clienti').update({ stato: nuovo }).eq('id', pc.id)
+    if (error) return toast.error('Modifica non riuscita')
+    toast.success(nuovo === 'bloccata' ? 'Prevendita bloccata' : 'Prevendita sbloccata')
+    onAggiornata({ ...pc, stato: nuovo })
+  }
+
+  async function salvaScadenza(pc: PrevenditaCliente, nuova: string) {
+    const iso = nuova ? new Date(`${nuova}T23:59:59`).toISOString() : null
+    const { error } = await supabase.from('prevendite_clienti').update({ data_scadenza: iso }).eq('id', pc.id)
+    if (error) return toast.error('Scadenza non aggiornata')
+    toast.success('Scadenza aggiornata')
+    onAggiornata({ ...pc, data_scadenza: iso })
+  }
+
+  async function salvaNote(pc: PrevenditaCliente, note: string) {
+    await supabase.from('prevendite_clienti').update({ note_admin: note || null }).eq('id', pc.id)
+    toast.success('Note salvate')
+  }
+
+  async function ricaricaDettaglio() {
+    const { data } = await supabase.from('prevendite_clienti').select('*').eq('id', dettaglio.id).maybeSingle()
+    if (data) onAggiornata(data as PrevenditaCliente)
+  }
+
+  // 07/12/2026 — eliminare una prevendita venduta (richiesta direzione). Il
+  // registro movimenti va via con lei (ON DELETE CASCADE). I soldi NON si
+  // rimborsano da soli: si avvisa prima.
+  async function eliminaVenduta() {
+    const pagataGia = pagata(dettaglio)
+    const testo = pagataGia
+      ? `Eliminare la prevendita "${dettaglio.nome}" di ${dettaglio.customer_nome || dettaglio.customer_email || 'questo cliente'}?\n\nE' pagata (${euro(dettaglio.prezzo_pagato)}): l'importo NON viene rimborsato da solo. Il cliente non potra' piu' usarla e il registro degli utilizzi viene cancellato.\n\nSe vuoi solo fermarla, usa Blocca.`
+      : `Eliminare la prevendita non pagata "${dettaglio.nome}"?`
+    if (!confirm(testo)) return
+    const { error } = await supabase.from('prevendite_clienti').delete().eq('id', dettaglio.id)
+    if (error) return toast.error('Eliminazione non riuscita: ' + error.message)
+    toast.success('Prevendita eliminata')
+    onEliminata?.()
+    onClose()
+  }
+
+  return (
+    <div className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-sm flex items-start justify-center p-4 overflow-y-auto">
+      <div className="bg-theme-bg-secondary border border-theme-border rounded-xl w-full max-w-4xl my-8">
+        <div className="p-6 border-b border-theme-border flex items-start justify-between gap-4">
+          <div>
+            <h3 className="text-lg font-bold text-theme-text-primary">{dettaglio.nome}</h3>
+            <p className="text-sm text-theme-text-muted mt-1">
+              {dettaglio.customer_nome || '—'} · {dettaglio.customer_email || '—'}
+              {dettaglio.customer_telefono ? ` · ${dettaglio.customer_telefono}` : ''}
+            </p>
+          </div>
+          <button onClick={onClose} className="text-theme-text-muted hover:text-theme-text-primary">Chiudi</button>
+        </div>
+
+        <div className="p-6 space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              { l: 'Pagato', v: euro(dettaglio.prezzo_pagato) },
+              { l: 'Utilizzi iniziali', v: String(dettaglio.utilizzi_iniziali) },
+              { l: 'Utilizzati', v: String(dettaglio.utilizzi_usati) },
+              { l: 'Disponibili', v: String(Math.max(0, dettaglio.utilizzi_iniziali - dettaglio.utilizzi_usati)) },
+            ].map(k => (
+              <div key={k.l} className="bg-theme-bg-tertiary border border-theme-border rounded-lg p-4">
+                <div className="text-xs text-theme-text-muted">{k.l}</div>
+                <div className="text-xl font-bold text-theme-text-primary mt-1">{k.v}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-theme-bg-tertiary border border-theme-border rounded-lg p-4 space-y-2 text-sm">
+              <div className="text-xs text-theme-text-muted uppercase tracking-wider mb-2">Condizioni pagate</div>
+              {notaCatalogo && (
+                <span className="inline-block mb-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800 dark:bg-amber-600/20 dark:text-amber-400">
+                  {notaCatalogo}
+                </span>
+              )}
+              <div className="flex justify-between"><span className="text-theme-text-muted">Km per utilizzo</span><span className="text-theme-text-primary">{testoKm(dettaglio.km_inclusi)}</span></div>
+              <div className="flex justify-between"><span className="text-theme-text-muted">Assicurazione</span><span className="text-theme-text-primary">{dettaglio.assicurazione_inclusa || 'Non inclusa'}</span></div>
+              <div className="flex justify-between"><span className="text-theme-text-muted">Max utilizzi al mese</span><span className="text-theme-text-primary">{dettaglio.max_utilizzi_mese ?? 'Nessun limite'}</span></div>
+              <div className="flex justify-between"><span className="text-theme-text-muted">Max giorni consecutivi</span><span className="text-theme-text-primary">{dettaglio.max_giorni_consecutivi ?? 'Nessun limite'}</span></div>
+              <div className="flex justify-between"><span className="text-theme-text-muted">Acquistata il</span><span className="text-theme-text-primary">{dataOraIt(dettaglio.data_acquisto)}</span></div>
+              <div className="flex justify-between"><span className="text-theme-text-muted">Origine</span><span className="text-theme-text-primary">{dettaglio.origine === 'gestionale' ? 'Gestionale' : 'Sito'}</span></div>
+              <div className="flex justify-between"><span className="text-theme-text-muted">Pagamento</span><span className="text-theme-text-primary">{dettaglio.payment_method || '—'} ({dettaglio.payment_status})</span></div>
+              <div className="pt-2 flex flex-wrap gap-1">
+                {(dettaglio.veicoli || []).map(v => (
+                  <span key={v.id} className="px-2 py-0.5 rounded-full text-xs bg-theme-bg-secondary text-theme-text-secondary">
+                    {v.nome}{v.targa ? ` (${v.targa})` : ''}
+                  </span>
                 ))}
               </div>
+              {dettaglio.regole_extra && (
+                <p className="pt-2 text-xs text-theme-text-muted whitespace-pre-wrap">{dettaglio.regole_extra}</p>
+              )}
+            </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="bg-theme-bg-tertiary border border-theme-border rounded-lg p-4 space-y-2 text-sm">
-                  <div className="text-xs text-theme-text-muted uppercase tracking-wider mb-2">Condizioni pagate</div>
-                  {diversoDalCatalogo(dettaglio) && (
-                    <span className="inline-block mb-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800 dark:bg-amber-600/20 dark:text-amber-400">
-                      {diversoDalCatalogo(dettaglio)}
-                    </span>
-                  )}
-                  <div className="flex justify-between"><span className="text-theme-text-muted">Km per utilizzo</span><span className="text-theme-text-primary">{testoKm(dettaglio.km_inclusi)}</span></div>
-                  <div className="flex justify-between"><span className="text-theme-text-muted">Assicurazione</span><span className="text-theme-text-primary">{dettaglio.assicurazione_inclusa || 'Non inclusa'}</span></div>
-                  <div className="flex justify-between"><span className="text-theme-text-muted">Max utilizzi al mese</span><span className="text-theme-text-primary">{dettaglio.max_utilizzi_mese ?? 'Nessun limite'}</span></div>
-                  <div className="flex justify-between"><span className="text-theme-text-muted">Max giorni consecutivi</span><span className="text-theme-text-primary">{dettaglio.max_giorni_consecutivi ?? 'Nessun limite'}</span></div>
-                  <div className="flex justify-between"><span className="text-theme-text-muted">Acquistata il</span><span className="text-theme-text-primary">{dataOraIt(dettaglio.data_acquisto)}</span></div>
-                  <div className="flex justify-between"><span className="text-theme-text-muted">Origine</span><span className="text-theme-text-primary">{dettaglio.origine === 'gestionale' ? 'Gestionale' : 'Sito'}</span></div>
-                  <div className="flex justify-between"><span className="text-theme-text-muted">Pagamento</span><span className="text-theme-text-primary">{dettaglio.payment_method || '—'} ({dettaglio.payment_status})</span></div>
-                  <div className="pt-2 flex flex-wrap gap-1">
-                    {(dettaglio.veicoli || []).map(v => (
-                      <span key={v.id} className="px-2 py-0.5 rounded-full text-xs bg-theme-bg-secondary text-theme-text-secondary">
-                        {v.nome}{v.targa ? ` (${v.targa})` : ''}
-                      </span>
-                    ))}
-                  </div>
-                  {dettaglio.regole_extra && (
-                    <p className="pt-2 text-xs text-theme-text-muted whitespace-pre-wrap">{dettaglio.regole_extra}</p>
-                  )}
-                </div>
+            <div className="bg-theme-bg-tertiary border border-theme-border rounded-lg p-4 space-y-4">
+              <div className="text-xs text-theme-text-muted uppercase tracking-wider">Interventi della direzione</div>
 
-                <div className="bg-theme-bg-tertiary border border-theme-border rounded-lg p-4 space-y-4">
-                  <div className="text-xs text-theme-text-muted uppercase tracking-wider">Interventi della direzione</div>
-
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm text-theme-text-secondary">Stato</span>
-                    <BadgeStato stato={pagata(dettaglio) ? statoReale(dettaglio) : 'non_pagata'} />
-                    {dettaglio.stato === 'bloccata'
-                      ? <Button variant="secondary" className="!py-1 !min-h-0 text-xs" onClick={() => cambiaStato(dettaglio, 'attiva')}>Sblocca</Button>
-                      : <Button variant="danger" className="!py-1 !min-h-0 text-xs" onClick={() => cambiaStato(dettaglio, 'bloccata')}>Blocca</Button>}
-                  </div>
-
-                  <div>
-                    <label className="text-sm text-theme-text-secondary mb-1 block">Utilizzi residui</label>
-                    <div className="flex gap-2">
-                      <MoneyInput
-                        value={residuiBozza}
-                        onChange={setResiduiBozza}
-                        className="w-24 bg-theme-bg-secondary border border-theme-border rounded-lg px-3 py-2 text-theme-text-primary outline-none focus:border-dr7-gold"
-                      />
-                      <Button className="!py-2 !min-h-0 text-xs" onClick={salvaResidui}>Applica</Button>
-                    </div>
-                    <p className="text-xs text-theme-text-muted mt-1">La differenza resta scritta nel registro qui sotto.</p>
-                  </div>
-
-                  <div>
-                    <label className="text-sm text-theme-text-secondary mb-1 block">Scadenza</label>
-                    <input
-                      type="date"
-                      defaultValue={dettaglio.data_scadenza ? new Date(dettaglio.data_scadenza).toISOString().slice(0, 10) : ''}
-                      onBlur={e => salvaScadenza(dettaglio, e.target.value)}
-                      className="bg-theme-bg-secondary border border-theme-border rounded-lg px-3 py-2 text-theme-text-primary outline-none focus:border-dr7-gold"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-sm text-theme-text-secondary mb-1 block">Note interne</label>
-                    <textarea
-                      rows={2}
-                      defaultValue={dettaglio.note_admin || ''}
-                      onBlur={e => salvaNote(dettaglio, e.target.value)}
-                      className="w-full bg-theme-bg-secondary border border-theme-border rounded-lg px-3 py-2 text-sm text-theme-text-primary outline-none focus:border-dr7-gold"
-                    />
-                  </div>
-                </div>
+              <div className="flex items-center gap-3">
+                <span className="text-sm text-theme-text-secondary">Stato</span>
+                <BadgeStato stato={pagata(dettaglio) ? statoReale(dettaglio) : 'non_pagata'} />
+                {dettaglio.stato === 'bloccata'
+                  ? <Button variant="secondary" className="!py-1 !min-h-0 text-xs" onClick={() => cambiaStato(dettaglio, 'attiva')}>Sblocca</Button>
+                  : <Button variant="danger" className="!py-1 !min-h-0 text-xs" onClick={() => cambiaStato(dettaglio, 'bloccata')}>Blocca</Button>}
+                <button onClick={eliminaVenduta} className="ml-auto text-xs text-red-400 hover:underline">Elimina</button>
               </div>
 
-              {/* Registro */}
               <div>
-                <div className="text-xs text-theme-text-muted uppercase tracking-wider mb-2">
-                  Prenotazioni e movimenti
+                <label className="text-sm text-theme-text-secondary mb-1 block">Utilizzi residui</label>
+                <div className="flex gap-2">
+                  <MoneyInput
+                    value={residuiBozza}
+                    onChange={setResiduiBozza}
+                    className="w-24 bg-theme-bg-secondary border border-theme-border rounded-lg px-3 py-2 text-theme-text-primary outline-none focus:border-dr7-gold"
+                  />
+                  <Button className="!py-2 !min-h-0 text-xs" onClick={salvaResidui}>Applica</Button>
                 </div>
-                {movimentiCaricamento ? <ScheletroTabella righe={3} colonne={4} /> : (
-                  <div className="border border-theme-border rounded-lg overflow-hidden">
-                    <table className="w-full text-left text-sm text-theme-text-muted">
-                      <thead className="bg-theme-bg-tertiary text-theme-text-secondary uppercase text-xs">
-                        <tr>
-                          <th className="p-3">Quando</th>
-                          <th className="p-3">Movimento</th>
-                          <th className="p-3">Prenotazione</th>
-                          <th className="p-3">Periodo</th>
-                          <th className="p-3 text-right">Azioni</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-theme-border">
-                        {movimenti.map(m => {
-                          const b = m.booking_id ? prenotazioni[m.booking_id] : null
-                          return (
-                            <tr key={m.id} className={m.annullato ? 'opacity-50' : ''}>
-                              <td className="p-3 text-xs">{dataOraIt(m.created_at)}</td>
-                              <td className="p-3">
-                                <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                                  m.tipo === 'scalo' ? 'bg-blue-600/20 text-blue-400'
-                                  : m.tipo === 'ripristino' ? 'bg-emerald-600/20 text-emerald-400'
-                                  : 'bg-amber-600/20 text-amber-400'
-                                }`}>
-                                  {m.tipo === 'scalo' ? 'Utilizzo scalato' : m.tipo === 'ripristino' ? 'Utilizzo ripristinato' : `Rettifica (${m.quantita > 0 ? '+' : ''}${m.quantita})`}
-                                </span>
-                                {m.annullato && <span className="text-xs ml-2">annullato</span>}
-                                {m.note && <div className="text-xs mt-1">{m.note}</div>}
-                              </td>
-                              <td className="p-3 text-xs">
-                                {b ? (
-                                  <>
-                                    <div className="text-theme-text-primary">{b.vehicle_name || m.veicolo_nome || '—'}</div>
-                                    <div>{dataIt(b.pickup_date)} · {b.status || '—'}</div>
-                                    {b.price_total != null && <div>extra pagati: {euro((b.price_total || 0) / 100)}</div>}
-                                  </>
-                                ) : (m.veicolo_nome || '—')}
-                              </td>
-                              <td className="p-3 text-xs">
-                                {m.data_inizio ? `${dataIt(m.data_inizio)} → ${dataIt(m.data_fine)}` : '—'}
-                                {m.giorni ? <div>{m.giorni} {m.giorni === 1 ? 'giorno' : 'giorni'}</div> : null}
-                              </td>
-                              <td className="p-3 text-right">
-                                {m.tipo === 'scalo' && !m.annullato && (
-                                  <button onClick={() => ripristinaUtilizzo(m)} className="text-xs text-dr7-gold hover:underline">
-                                    Ripristina utilizzo
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          )
-                        })}
-                        {movimenti.length === 0 && (
-                          <tr><td colSpan={5} className="p-6 text-center">Nessun utilizzo ancora</td></tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                <p className="text-xs text-theme-text-muted mt-2">
-                  Se una prenotazione viene annullata l'utilizzo NON torna da solo: lo rimette la direzione da qui.
-                </p>
+                <p className="text-xs text-theme-text-muted mt-1">La differenza resta scritta nel registro qui sotto.</p>
+              </div>
+
+              <div>
+                <label className="text-sm text-theme-text-secondary mb-1 block">Scadenza</label>
+                <input
+                  type="date"
+                  defaultValue={dettaglio.data_scadenza ? new Date(dettaglio.data_scadenza).toISOString().slice(0, 10) : ''}
+                  onBlur={e => salvaScadenza(dettaglio, e.target.value)}
+                  className="bg-theme-bg-secondary border border-theme-border rounded-lg px-3 py-2 text-theme-text-primary outline-none focus:border-dr7-gold"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm text-theme-text-secondary mb-1 block">Note interne</label>
+                <textarea
+                  rows={2}
+                  defaultValue={dettaglio.note_admin || ''}
+                  onBlur={e => salvaNote(dettaglio, e.target.value)}
+                  className="w-full bg-theme-bg-secondary border border-theme-border rounded-lg px-3 py-2 text-sm text-theme-text-primary outline-none focus:border-dr7-gold"
+                />
               </div>
             </div>
           </div>
+
+          {/* Registro */}
+          <div>
+            <div className="text-xs text-theme-text-muted uppercase tracking-wider mb-2">
+              Prenotazioni e movimenti
+            </div>
+            {movimentiCaricamento ? <ScheletroTabella righe={3} colonne={4} /> : (
+              <div className="border border-theme-border rounded-lg overflow-hidden">
+                <table className="w-full text-left text-sm text-theme-text-muted">
+                  <thead className="bg-theme-bg-tertiary text-theme-text-secondary uppercase text-xs">
+                    <tr>
+                      <th className="p-3">Quando</th>
+                      <th className="p-3">Movimento</th>
+                      <th className="p-3">Prenotazione</th>
+                      <th className="p-3">Periodo</th>
+                      <th className="p-3 text-right">Azioni</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-theme-border">
+                    {movimenti.map(m => {
+                      const b = m.booking_id ? prenotazioni[m.booking_id] : null
+                      return (
+                        <tr key={m.id} className={m.annullato ? 'opacity-50' : ''}>
+                          <td className="p-3 text-xs">{dataOraIt(m.created_at)}</td>
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                              m.tipo === 'scalo' ? 'bg-blue-600/20 text-blue-400'
+                              : m.tipo === 'ripristino' ? 'bg-emerald-600/20 text-emerald-400'
+                              : 'bg-amber-600/20 text-amber-400'
+                            }`}>
+                              {m.tipo === 'scalo' ? 'Utilizzo scalato' : m.tipo === 'ripristino' ? 'Utilizzo ripristinato' : `Rettifica (${m.quantita > 0 ? '+' : ''}${m.quantita})`}
+                            </span>
+                            {m.annullato && <span className="text-xs ml-2">annullato</span>}
+                            {m.note && <div className="text-xs mt-1">{m.note}</div>}
+                          </td>
+                          <td className="p-3 text-xs">
+                            {b ? (
+                              <>
+                                <div className="text-theme-text-primary">{b.vehicle_name || m.veicolo_nome || '—'}</div>
+                                <div>{dataIt(b.pickup_date)} · {b.status || '—'}</div>
+                                {b.price_total != null && <div>extra pagati: {euro((b.price_total || 0) / 100)}</div>}
+                              </>
+                            ) : (m.veicolo_nome || '—')}
+                          </td>
+                          <td className="p-3 text-xs">
+                            {m.data_inizio ? `${dataIt(m.data_inizio)} → ${dataIt(m.data_fine)}` : '—'}
+                            {m.giorni ? <div>{m.giorni} {m.giorni === 1 ? 'giorno' : 'giorni'}</div> : null}
+                          </td>
+                          <td className="p-3 text-right">
+                            {m.tipo === 'scalo' && !m.annullato && (
+                              <button onClick={() => ripristinaUtilizzo(m)} className="text-xs text-dr7-gold hover:underline">
+                                Ripristina utilizzo
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                    {movimenti.length === 0 && (
+                      <tr><td colSpan={5} className="p-6 text-center">Nessun utilizzo ancora</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="text-xs text-theme-text-muted mt-2">
+              Se una prenotazione viene annullata l'utilizzo NON torna da solo: lo rimette la direzione da qui.
+            </p>
+          </div>
         </div>
-      )}
+      </div>
     </div>
   )
 }

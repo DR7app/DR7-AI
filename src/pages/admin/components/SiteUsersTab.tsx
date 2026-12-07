@@ -80,7 +80,7 @@ function Dato({ etichetta, valore }: { etichetta: string; valore?: string }) {
   )
 }
 
-function Scheda({ u }: { u: SiteUser }) {
+function Scheda({ u, onElimina, eliminando }: { u: SiteUser; onElimina: (u: SiteUser) => void; eliminando: boolean }) {
   const residenza = [
     [u.indirizzo, u.numero_civico].filter(Boolean).join(' '),
     [u.codice_postale, u.citta_residenza].filter(Boolean).join(' '),
@@ -127,6 +127,16 @@ function Scheda({ u }: { u: SiteUser }) {
         <Dato etichetta="Codice univoco" valore={u.codice_univoco} />
 
         <Dato etichetta="Provenienza" valore={u.source} />
+      </div>
+      {/* 07/12/2026 — elimina l'account, senza avvisare l'iscritto. */}
+      <div className="flex justify-end pt-1">
+        <button
+          onClick={() => onElimina(u)}
+          disabled={eliminando}
+          className="px-3 py-1 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 border border-red-300 dark:border-red-500/40 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
+        >
+          {eliminando ? 'Eliminazione…' : 'Elimina iscritto'}
+        </button>
       </div>
     </div>
   )
@@ -199,6 +209,41 @@ export default function SiteUsersTab() {
       setEsitoBonus(e?.message || 'Errore di rete durante l\'accredito.')
     } finally {
       setAccreditando(null)
+    }
+  }
+
+  /**
+   * 07/12/2026 — elimina l'account di un iscritto. Nessuna email, nessun
+   * WhatsApp. Scheda cliente, prenotazioni, fatture e prevendite restano.
+   */
+  const [eliminando, setEliminando] = useState<string | null>(null)
+  async function eliminaIscritto(u: SiteUser) {
+    const nome = nomeVisibile(u) || u.email
+    const avvisi: string[] = []
+    if ((u.balance || 0) > 0) avvisi.push(`Ha ${fmtEur(u.balance)} nel wallet: non potra' piu' usarli.`)
+    if (!window.confirm(
+      `Eliminare l'iscritto ${nome} (${u.email})?\n\n` +
+      `L'account viene cancellato e non potra' piu' accedere al sito. Non riceve nessun avviso.\n` +
+      `Scheda cliente, prenotazioni, fatture e prevendite restano.` +
+      (avvisi.length ? `\n\n${avvisi.join('\n')}` : '')
+    )) return
+    setEliminando(u.id)
+    try {
+      const res = await authFetch('/.netlify/functions/delete-site-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: u.id }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.success !== true) {
+        window.alert(data?.error || `Eliminazione non riuscita (HTTP ${res.status}).`)
+        return
+      }
+      setUsers(prev => prev.filter(x => x.id !== u.id))
+    } catch (e: any) {
+      window.alert(e?.message || 'Errore di rete durante l\'eliminazione.')
+    } finally {
+      setEliminando(null)
     }
   }
 
@@ -600,7 +645,7 @@ export default function SiteUsersTab() {
                       </tr>
                       {aperto && (
                         <tr className="border-b border-theme-border/50">
-                          <td colSpan={10} className="p-0"><Scheda u={u} /></td>
+                          <td colSpan={10} className="p-0"><Scheda u={u} onElimina={eliminaIscritto} eliminando={eliminando === u.id} /></td>
                         </tr>
                       )}
                     </Fragment>
