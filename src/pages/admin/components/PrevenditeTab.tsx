@@ -628,7 +628,52 @@ export default function PrevenditeTab({ vista: vistaIniziale = 'catalogo' }: { v
     return isNaN(n) ? null : n
   }
 
-  async function salvaPrevendita(confermato = false) {
+  /**
+   * 07/12/2026 — "Applica anche a chi l'ha gia' acquistata": porta le nuove
+   * condizioni sulle prevendite gia' pagate di questo pacchetto. Solo i campi
+   * cambiati. Il prezzo pagato non si tocca mai. Utilizzi: si cambiano gli
+   * utilizzi iniziali (gli usati restano). Validita': scadenza ricalcolata
+   * dalla data di acquisto.
+   */
+  async function applicaAiVenduti(prevenditaId: string, differenze: ConfermaCondizioni['differenze']): Promise<number> {
+    const nuovo = (c: CampoCondizione) => differenze.find(d => d.campo === c)?.a
+    const cambiato = (c: CampoCondizione) => differenze.some(d => d.campo === c)
+    const comuni: Record<string, unknown> = {}
+    if (cambiato('veicoli')) comuni.veicoli = nuovo('veicoli')
+    if (cambiato('km_inclusi')) comuni.km_inclusi = nuovo('km_inclusi')
+    if (cambiato('assicurazione_inclusa')) comuni.assicurazione_inclusa = nuovo('assicurazione_inclusa')
+    if (cambiato('max_utilizzi_mese')) comuni.max_utilizzi_mese = nuovo('max_utilizzi_mese')
+    if (cambiato('max_giorni_consecutivi')) comuni.max_giorni_consecutivi = nuovo('max_giorni_consecutivi')
+    const perRiga = cambiato('utilizzi_inclusi') || cambiato('validita_mesi')
+    if (!Object.keys(comuni).length && !perRiga) return 0
+
+    const { data: righe, error } = await supabase
+      .from('prevendite_clienti')
+      .select('id, utilizzi_usati, data_acquisto, stato')
+      .eq('prevendita_id', prevenditaId)
+      .in('payment_status', PAGATO)
+    if (error) throw error
+    let aggiornate = 0
+    for (const r of (righe || []) as { id: string; utilizzi_usati: number; data_acquisto: string; stato: string }[]) {
+      const dati: Record<string, unknown> = { ...comuni }
+      if (cambiato('utilizzi_inclusi')) {
+        const iniziali = Number(nuovo('utilizzi_inclusi')) || 0
+        dati.utilizzi_iniziali = iniziali
+        if (r.stato !== 'bloccata') dati.stato = (Number(r.utilizzi_usati) || 0) >= iniziali ? 'terminata' : 'attiva'
+      }
+      if (cambiato('validita_mesi') && r.data_acquisto) {
+        const d = new Date(r.data_acquisto)
+        d.setMonth(d.getMonth() + (Number(nuovo('validita_mesi')) || 12))
+        dati.data_scadenza = d.toISOString()
+      }
+      const { error: errRiga } = await supabase.from('prevendite_clienti').update(dati).eq('id', r.id)
+      if (errRiga) throw errRiga
+      aggiornate++
+    }
+    return aggiornate
+  }
+
+  async function salvaPrevendita(confermato = false, ancheVenduti = false) {
     if (!bozza.nome.trim()) return toast.error('Serve il nome della prevendita')
     const prezzo = numeroOppureNull(bozza.prezzo)
     if (prezzo === null || prezzo <= 0) return toast.error('Serve un prezzo maggiore di zero')
@@ -681,6 +726,7 @@ export default function PrevenditeTab({ vista: vistaIniziale = 'catalogo' }: { v
           }
         }
       }
+      const differenzeConfermate = confermaCondizioni?.differenze || []
       setConfermaCondizioni(null)
 
       // 23/09/2026: finche' la colonna foto_urls non e' stata creata
@@ -699,6 +745,15 @@ export default function PrevenditeTab({ vista: vistaIniziale = 'catalogo' }: { v
         }
       }
       if (error) throw error
+      if (inModifica && ancheVenduti && differenzeConfermate.length) {
+        try {
+          const n = await applicaAiVenduti(inModifica.id, differenzeConfermate)
+          toast.success(`Nuove condizioni applicate anche a ${n} ${n === 1 ? 'prevendita gia\' venduta' : 'prevendite gia\' vendute'}`)
+        } catch (e) {
+          console.error(e)
+          toast.error('Catalogo salvato, ma le prevendite gia\' vendute non sono state aggiornate: ' + ((e as Error).message || ''), { duration: 10000 })
+        }
+      }
       toast.success(inModifica ? 'Prevendita aggiornata' : 'Prevendita creata')
       setModale(null)
       await caricaCatalogo()
@@ -1592,14 +1647,20 @@ export default function PrevenditeTab({ vista: vistaIniziale = 'catalogo' }: { v
               </div>
               <p className="text-sm text-amber-700 dark:text-amber-400">
                 {confermaCondizioni.clienti === null
-                  ? "Non e' stato possibile contare gli acquisti: potrebbero esserci clienti che l'hanno gia' acquistata. Chi ha gia' pagato mantiene le condizioni pagate. Le nuove valgono solo per i prossimi acquisti."
-                  : `${confermaCondizioni.clienti} ${confermaCondizioni.clienti === 1 ? "cliente l'ha" : "clienti l'hanno"} gia' acquistata: mantengono le condizioni pagate. Le nuove valgono solo per i prossimi acquisti.`}
+                  ? "Non e' stato possibile contare gli acquisti: potrebbero esserci clienti che l'hanno gia' acquistata. Scegli se le nuove condizioni valgono anche per loro o solo per i prossimi acquisti."
+                  : `${confermaCondizioni.clienti} ${confermaCondizioni.clienti === 1 ? "cliente l'ha" : "clienti l'hanno"} gia' acquistata. Scegli se le nuove condizioni valgono anche per chi l'ha gia' acquistata o solo per i prossimi acquisti.`}
               </p>
+              {confermaCondizioni.differenze.some(d => d.campo === 'prezzo') && (
+                <p className="text-xs text-theme-text-muted">Il prezzo gia' pagato non cambia in nessun caso.</p>
+              )}
             </div>
-            <div className="p-6 border-t border-theme-border flex justify-end gap-3">
+            <div className="p-6 border-t border-theme-border flex flex-wrap justify-end gap-3">
               <Button variant="secondary" onClick={() => setConfermaCondizioni(null)}>Annulla</Button>
-              <Button onClick={() => salvaPrevendita(true)} disabled={salvataggio}>
-                {salvataggio ? 'Salvataggio...' : 'Conferma e salva'}
+              <Button variant="secondary" onClick={() => salvaPrevendita(true, false)} disabled={salvataggio}>
+                {salvataggio ? 'Salvataggio...' : 'Solo per i nuovi acquisti'}
+              </Button>
+              <Button onClick={() => salvaPrevendita(true, true)} disabled={salvataggio}>
+                {salvataggio ? 'Salvataggio...' : "Applica anche a chi l'ha gia' acquistata"}
               </Button>
             </div>
           </div>
