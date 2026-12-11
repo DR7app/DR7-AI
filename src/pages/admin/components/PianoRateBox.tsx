@@ -129,7 +129,8 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
         // (pagata senza tokenizzazione, 01/09-09/10) farebbe fallire ogni rata.
         const lista = listCardsFromMetadata(data?.metadata).filter(c => !c.nonAddebitabile).map(c => ({
           contractId: c.contractId,
-          etichetta: [c.maskedPan, c.circuit || c.brand].filter(Boolean).join(' · ') || c.contractId,
+          // Carta senza numero leggibile (Nexi non l'ha mai restituito): niente codice interno a schermo.
+          etichetta: [c.maskedPan, c.circuit || c.brand].filter(Boolean).join(' · ') || 'Carta salvata (numero non disponibile)',
           predefinita: c.isDefault,
         }))
         setCarte(lista)
