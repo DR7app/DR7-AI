@@ -9393,6 +9393,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   }
 
   function resetForm() {
+    bozzaRateRef.current = null
     setCustomerTier(null)
     aggiornaAutorizzazioneWallet(null)
     autWallet.reset()

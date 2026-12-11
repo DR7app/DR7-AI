@@ -159,11 +159,10 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   }, [aperto, anteprima, config.max_rate, importoRata, frequenza, giorno, giorno2, carta, carte])
 
   // Prenotazione nuova: il piano scelto sale a ReservationsTab, che lo crea dopo il Salva.
-  useEffect(() => {
-    if (!modoBozza) return
-    onBozza?.(bozza)
-    return () => onBozza?.(null)
-  }, [modoBozza, bozza, onBozza])
+  // Niente azzeramento allo smontaggio: un passaggio di conferma (OTP, avvisi)
+  // che nasconde il modulo prima dell'insert faceva perdere il piano. Lo
+  // azzera ReservationsTab quando apre una prenotazione nuova.
+  useEffect(() => { if (modoBozza) onBozza?.(bozza) }, [modoBozza, bozza, onBozza])
 
   const attive = rate.filter(r => r.stato !== 'annullata')
   // Un piano nuovo si puo' impostare quando non c'e' nessuna rata ancora da pagare.
