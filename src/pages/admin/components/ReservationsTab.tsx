@@ -785,6 +785,9 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   const editFormSnapshotRef = useRef<Record<string, any> | null>(null)
   // 11/12/2026: piano a rate scelto su una prenotazione NUOVA: si crea dopo l'insert.
   const bozzaRateRef = useRef<BozzaPianoRate | null>(null)
+  // Ogni modulo nuovo = riquadro rate nuovo: senza, il riquadro restava aperto
+  // col piano di prima mentre il Salva l'aveva gia' consumato (piano mai creato).
+  const [rateBoxSessione, setRateBoxSessione] = useState(0)
   // 11/12/2026 (direzione): scegliere il pagamento a rate spunta da solo
   // "Conferma Prenotazione", cosi' al Salva parte anche il contratto di noleggio
   // (insieme a quello delle rate). Solo quando il piano compare: se l'operatore
@@ -9401,6 +9404,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
 
   function resetForm() {
     bozzaRateRef.current = null
+    setRateBoxSessione(n => n + 1)
     setCustomerTier(null)
     aggiornaAutorizzazioneWallet(null)
     autWallet.reset()
@@ -12788,7 +12792,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                   Prenotazione nuova: il piano si sceglie qui e si crea dopo il Salva. */}
               {(
                 <PianoRateBox
-                  key={editingId || 'nuova'}
+                  key={editingId || `nuova-${rateBoxSessione}`}
                   bookingId={editingId || null}
                   onBozza={editingId ? undefined : impostaBozzaRate}
                   customerId={formData.customer_id || null}
