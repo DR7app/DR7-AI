@@ -526,6 +526,34 @@ const handler: Handler = async (event) => {
                     console.error('[nexi-payment-callback] Rata non registrata:', e);
                 }
             }
+            // La carta usata per pagare la rata col link va sulla scheda del
+            // cliente (stessa regola del saldo): il link chiede la
+            // tokenizzazione, cosi' la carta resta addebitabile per le rate dopo.
+            // Scheda trovata SOLO dall'id cliente della prenotazione.
+            if (isSuccess && contractId && transaction.booking_id) {
+                try {
+                    const { data: bRata } = await supabase.from('bookings').select('booking_details').eq('id', transaction.booking_id).maybeSingle();
+                    const d = bRata?.booking_details || {};
+                    const custIdRata = d.customer?.customerId || d.customer?.id || d.customer_id;
+                    if (custIdRata) {
+                        const { data: custRata } = await supabase.from('customers_extended').select('id, metadata').eq('id', custIdRata).maybeSingle();
+                        if (custRata) {
+                            const cartaRata = await leggiCartaNexi(operationId, transaction.order_id, paymentCircuit);
+                            await supabase.from('customers_extended').update({
+                                metadata: applyTokenizedCardUpdate(custRata.metadata, {
+                                    nexi_contract_id: contractId, nexi_contract_updated: new Date().toISOString(), ...cartaRata,
+                                    ...(transaction.metadata?.tokenization_requested === false ? { nexi_card_non_addebitabile: true } : {}),
+                                }),
+                                updated_at: new Date().toISOString(),
+                            }).eq('id', custRata.id);
+                        }
+                    } else {
+                        console.warn(`[nexi-payment-callback] Rata ${transaction.metadata?.rata_id}: prenotazione senza id cliente, carta non salvata sulla scheda`);
+                    }
+                } catch (e) {
+                    console.error('[nexi-payment-callback] Carta della rata non salvata (non bloccante):', e);
+                }
+            }
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'rata_pagata' : 'rata_rifiutata' }) };
         }
 

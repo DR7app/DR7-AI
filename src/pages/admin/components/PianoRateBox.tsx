@@ -87,7 +87,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
     if (!customerId) { setCarte([]); return }
     supabase.from('customers_extended').select('metadata').eq('id', customerId).maybeSingle()
       .then(({ data }) => {
-        const lista = listCardsFromMetadata(data?.metadata).map(c => ({
+        // Solo carte tokenizzate e addebitabili: una carta "non addebitabile"
+        // (pagata senza tokenizzazione, 01/09-09/10) farebbe fallire ogni rata.
+        const lista = listCardsFromMetadata(data?.metadata).filter(c => !c.nonAddebitabile).map(c => ({
           contractId: c.contractId,
           etichetta: [c.maskedPan, c.circuit || c.brand].filter(Boolean).join(' · ') || c.contractId,
           predefinita: c.isDefault,
