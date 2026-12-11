@@ -40,6 +40,11 @@ describe('calcolaPianoRate', () => {
     expect(r.map(x => x.scadenza)).toEqual(['2027-01-20', '2027-02-20'])
   })
 
+  it('ogni giorno', () => {
+    const r = calcolaPianoRate({ restoCents: 300, rataCents: 100, frequenza: 'giornaliero', giorno: 1, inizio: '2026-12-30' })
+    expect(r.map(x => x.scadenza)).toEqual(['2026-12-30', '2026-12-31', '2027-01-01'])
+  })
+
   it('importi non validi = nessuna rata', () => {
     expect(calcolaPianoRate({ restoCents: 0, rataCents: 100, frequenza: 'mensile', giorno: 1, inizio: '2026-12-01' })).toEqual([])
     expect(calcolaPianoRate({ restoCents: 100, rataCents: 0, frequenza: 'mensile', giorno: 1, inizio: '2026-12-01' })).toEqual([])

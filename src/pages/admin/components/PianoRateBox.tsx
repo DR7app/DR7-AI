@@ -228,14 +228,14 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
                 {(Object.keys(ETICHETTE_FREQUENZA) as Frequenza[]).map(f => <option key={f} value={f}>{ETICHETTE_FREQUENZA[f]}</option>)}
               </select>
             </div>
-            <div>
+            {frequenza !== 'giornaliero' && <div>
               <label className="block text-xs text-theme-text-secondary mb-1">{frequenza === 'mensile' ? 'Giorno del mese' : 'Giorno della settimana'}</label>
               <select value={giorno} onChange={e => setGiorno(Number(e.target.value))} className={stile}>
                 {frequenza === 'mensile'
                   ? Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{`Il ${i + 1}`}</option>)
                   : GIORNI_SETTIMANA.map((g, i) => <option key={g} value={i + 1}>{g}</option>)}
               </select>
-            </div>
+            </div>}
             <div>
               <label className="block text-xs text-theme-text-secondary mb-1">Prima rata a partire dal</label>
               <input type="date" value={inizio} onChange={e => setInizio(e.target.value)} className={stile} />

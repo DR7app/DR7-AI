@@ -3,19 +3,22 @@ import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { conSystemControl } from './utils/systemControl'
 import { registraRataPagata } from './utils/rate'
-import { RATE_CONFIG_KEY, normalizzaConfigRate, oggiRoma, oraRoma, giorniTra } from '../../src/utils/pianoRate'
+import { RATE_CONFIG_KEY, normalizzaConfigRate, oggiRoma, oraRoma, giorniTra, giornoDopo } from '../../src/utils/pianoRate'
 
 /**
  * PAGAMENTO A RATE — addebito delle rate (11/12/2026, direzione).
  *
  * Ogni ora, dall'ora impostata in Centralina Pro > Pagamento a rate:
- *  1. rata scaduta con carta Nexi salvata e mai tentata: addebito MIT. Passa =
- *     rata pagata + fattura (utils/rate.ts). Un solo tentativo per rata.
- *  2. carta non passata o assente: link di pagamento con il messaggio
- *     "Richiesta pagamento" (pro_richiesta_pagamento), valido N giorni;
- *     scaduto, se ne manda uno nuovo. Una rata alla volta per prenotazione:
- *     la piu' vecchia (un link nuovo sostituisce quelli in attesa).
+ *  1. rata scaduta con carta Nexi salvata: addebito MIT, UN tentativo al
+ *     giorno finche' non e' pagata (direzione 11/12). Passa = rata pagata +
+ *     fattura (utils/rate.ts).
+ *  2. carta rifiutata: lo stesso giorno WhatsApp "Rata non addebitata"
+ *     (Messaggi di Sistema Pro, pro_rata_non_addebitata) con il link.
+ *     Senza carta: link con "Richiesta pagamento", rinnovato a scadenza.
+ *     Una rata alla volta per prenotazione: la piu' vecchia (un link nuovo
+ *     sostituisce quelli in attesa).
  *  3. oltre i giorni di ritardo impostati: allarme staff (una volta).
+ *  4. il giorno prima della rata: promemoria "tra 24 ore" (pro_rata_promemoria), una volta.
  *
  * Doppio addebito impossibile: la rata passa a 'in_lavorazione' con un UPDATE
  * condizionato PRIMA della chiamata a Nexi; chi non vince l'update salta.
@@ -31,6 +34,7 @@ const BUDGET_MS = 20_000
 // SENZA ritentare la carta (non si sa se Nexi ha addebitato): si passa al link.
 const LAVORAZIONE_SCADUTA_MS = 15 * 60_000
 const ANNULLATA = new Set(['cancelled', 'annullata', 'canceled'])
+const ESITO_SCONOSCIUTO = 'esito sconosciuto'
 
 async function addebitaCarta(p: { contractId: string; amountCents: number; description: string; bookingId: string; email?: string; nome?: string }) {
   const orderId = `RT-${Date.now()}-${Math.floor(Math.random() * 10000)}`.slice(0, 18)
@@ -68,7 +72,13 @@ async function addebitaCarta(p: { contractId: string; amountCents: number; descr
   return { ok, orderId, errore }
 }
 
-async function mandaLink(rata: any, b: any, validitaGiorni: number): Promise<string | null> {
+/**
+ * Link di pagamento della rata + WhatsApp.
+ *  - cartaRifiutata: messaggio Pro "Rata non addebitata" (rata_non_addebitata ->
+ *    pro_rata_non_addebitata), "non siamo riusciti ad addebitare...";
+ *  - senza carta: messaggio "Richiesta pagamento" (payment_link_customer).
+ */
+async function mandaLink(rata: any, b: any, validitaGiorni: number, cartaRifiutata: boolean): Promise<string | null> {
   const importo = rata.importo_cents / 100
   const nome = b.customer_name || b.booking_details?.customer?.fullName || 'Cliente'
   const ref = String(b.id).substring(0, 8).toUpperCase()
@@ -99,8 +109,10 @@ async function mandaLink(rata: any, b: any, validitaGiorni: number): Promise<str
       body: JSON.stringify({
         customPhone: telefono,
         booking: { id: b.id, service_type: b.service_type || 'car_rental' },
-        templateKey: 'payment_link_customer',
+        templateKey: cartaRifiutata ? 'rata_non_addebitata' : 'payment_link_customer',
         templateVars: {
+          '{numero_rata}': String(rata.numero),
+          '{scadenza}': new Date(`${String(rata.scadenza).slice(0, 10)}T12:00:00Z`).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Rome' }),
           '{customer_name}': nome,
           '{nome}': String(nome).split(' ')[0] || 'Cliente',
           '{booking_id}': ref,
@@ -134,7 +146,7 @@ const processHandler: Handler = async () => {
 
   // Giro morto a meta' di un addebito: la rata torna da_pagare, carta gia' "tentata".
   await supabase.from('booking_rate')
-    .update({ stato: 'da_pagare', in_lavorazione_at: null, carta_esito: 'esito sconosciuto (giro interrotto): verificare su Nexi' })
+    .update({ stato: 'da_pagare', in_lavorazione_at: null, carta_esito: `${ESITO_SCONOSCIUTO} (giro interrotto): verificare su Nexi, la carta non si riprova da sola` })
     .eq('stato', 'in_lavorazione')
     .lt('in_lavorazione_at', new Date(adesso.getTime() - LAVORAZIONE_SCADUTA_MS).toISOString())
 
@@ -152,7 +164,7 @@ const processHandler: Handler = async () => {
     return { statusCode: 200, body: JSON.stringify({ skipped: 'tabella_assente_o_errore' }) }
   }
 
-  const esiti = { pagate: 0, carte_rifiutate: 0, link: 0, allarmi: 0 }
+  const esiti = { pagate: 0, carte_rifiutate: 0, link: 0, allarmi: 0, promemoria: 0 }
   const prenotazioniGiaFatte = new Set<string>()
 
   for (const rata of rate || []) {
@@ -168,12 +180,18 @@ const processHandler: Handler = async () => {
       .maybeSingle()
     if (!b || ANNULLATA.has(String(b.status || '').toLowerCase())) continue
 
-    // 1) Carta, una volta sola.
-    if (rata.contract_id && !rata.carta_tentata_at) {
-      const { data: presa } = await supabase.from('booking_rate')
+    // 1) Carta: un tentativo al giorno finche' la rata non e' pagata.
+    //    Esito sconosciuto (giro interrotto a meta') = niente piu' carta in
+    //    automatico: non si sa se Nexi ha addebitato. Si va avanti col link.
+    const giornoTentativo = rata.carta_tentata_at ? oggiRoma(new Date(rata.carta_tentata_at)) : null
+    const cartaBloccata = String(rata.carta_esito || '').startsWith(ESITO_SCONOSCIUTO)
+    let cartaRifiutataOggi = false
+    if (rata.contract_id && !cartaBloccata && giornoTentativo !== oggi) {
+      let presaQ = supabase.from('booking_rate')
         .update({ stato: 'in_lavorazione', in_lavorazione_at: adesso.toISOString(), carta_tentata_at: adesso.toISOString() })
-        .eq('id', rata.id).eq('stato', 'da_pagare').is('carta_tentata_at', null)
-        .select('id')
+        .eq('id', rata.id).eq('stato', 'da_pagare')
+      presaQ = rata.carta_tentata_at ? presaQ.eq('carta_tentata_at', rata.carta_tentata_at) : presaQ.is('carta_tentata_at', null)
+      const { data: presa } = await presaQ.select('id')
       if (!presa || presa.length === 0) continue
       const ref = String(b.id).substring(0, 8).toUpperCase()
       const esito = await addebitaCarta({
@@ -185,26 +203,43 @@ const processHandler: Handler = async () => {
         nome: b.customer_name || undefined,
       })
       if (esito.ok) {
-        await registraRataPagata(supabase, rata.id, { orderId: esito.orderId, con: 'carta' })
-        esiti.pagate++
+        const segnata = await registraRataPagata(supabase, rata.id, { orderId: esito.orderId, con: 'carta' })
+        if (!segnata) {
+          // Pagata col link proprio mentre si addebitava la carta: due incassi.
+          await supabase.from('alarm_events').insert({
+            alarm_id: 'pag_pagamento_verificare',
+            booking_id: b.id,
+            entita: `${b.customer_name || 'Cliente'} — rata ${rata.numero} — €${(rata.importo_cents / 100).toFixed(2)} — ordine Nexi ${esito.orderId}`,
+            priority: 'urgente',
+            stato: 'aperto',
+            triggered_at: adesso.toISOString(),
+            nota: `Rata ${rata.numero} addebitata sulla carta ma risultava gia' pagata (link). Possibile doppio incasso: verificare e rimborsare a mano.`,
+          })
+        } else {
+          esiti.pagate++
+        }
         continue
       }
       esiti.carte_rifiutate++
+      cartaRifiutataOggi = true
       await supabase.from('booking_rate')
         .update({ stato: 'da_pagare', in_lavorazione_at: null, carta_esito: esito.errore.slice(0, 300) })
         .eq('id', rata.id).eq('stato', 'in_lavorazione')
-      rata.link_inviato_at = null
     }
 
-    // 2) Link: nessuno ancora, oppure scaduto.
+    // 2) Link + WhatsApp.
+    //    Carta rifiutata oggi: messaggio "Rata non addebitata" col link, ogni giorno.
+    //    Senza carta (o carta ferma per esito sconosciuto): "Richiesta pagamento",
+    //    rinnovato quando il link precedente e' scaduto.
     const ultimo = rata.link_inviato_at ? new Date(rata.link_inviato_at).getTime() : 0
-    const scaduto = !ultimo || adesso.getTime() - ultimo >= cfg.giorni_validita_link * 86_400_000 - 30 * 60_000
-    if (scaduto) {
+    const daMandare = cartaRifiutataOggi
+      || (!rata.contract_id || cartaBloccata) && (!ultimo || adesso.getTime() - ultimo >= cfg.giorni_validita_link * 86_400_000 - 30 * 60_000)
+    if (daMandare) {
       let blocco = supabase.from('booking_rate').update({ link_inviato_at: adesso.toISOString() }).eq('id', rata.id).eq('stato', 'da_pagare')
       blocco = rata.link_inviato_at ? blocco.eq('link_inviato_at', rata.link_inviato_at) : blocco.is('link_inviato_at', null)
       const { data: presa } = await blocco.select('id')
       if (presa && presa.length) {
-        const url = await mandaLink(rata, b, cfg.giorni_validita_link)
+        const url = await mandaLink(rata, b, cfg.giorni_validita_link, cartaRifiutataOggi)
         if (url) esiti.link++
         // Link non creato: si riprova al prossimo giro.
         else await supabase.from('booking_rate').update({ link_inviato_at: rata.link_inviato_at || null }).eq('id', rata.id)
@@ -230,6 +265,53 @@ const processHandler: Handler = async () => {
         esiti.allarmi++
       }
     }
+  }
+
+  // 4) Promemoria del giorno prima, una volta per rata.
+  const domani = giornoDopo(oggi)
+  const { data: perDomani, error: errDomani } = await supabase
+    .from('booking_rate')
+    .select('*')
+    .eq('stato', 'da_pagare')
+    .eq('scadenza', domani)
+    .is('promemoria_inviato_at', null)
+    .limit(200)
+  if (errDomani) console.warn('[rate-prelievo] promemoria: lettura non riuscita (colonna promemoria_inviato_at?):', errDomani.message)
+  for (const rata of perDomani || []) {
+    if (Date.now() - inizio > BUDGET_MS) break
+    const { data: presa } = await supabase.from('booking_rate')
+      .update({ promemoria_inviato_at: adesso.toISOString() }).eq('id', rata.id).is('promemoria_inviato_at', null).select('id')
+    if (!presa || !presa.length) continue
+    const { data: b } = await supabase
+      .from('bookings')
+      .select('id, status, customer_name, customer_phone, service_type, booking_details')
+      .eq('id', rata.booking_id)
+      .maybeSingle()
+    if (!b || ANNULLATA.has(String(b.status || '').toLowerCase())) continue
+    const telefono = b.customer_phone || b.booking_details?.customer?.phone
+    if (!telefono) continue
+    const nome = b.customer_name || b.booking_details?.customer?.fullName || 'Cliente'
+    const ref = String(b.id).substring(0, 8).toUpperCase()
+    await fetch(`${BASE_URL()}/.netlify/functions/send-whatsapp-notification`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customPhone: telefono,
+        booking: { id: b.id, service_type: b.service_type || 'car_rental' },
+        templateKey: 'rata_promemoria',
+        templateVars: {
+          '{customer_name}': nome,
+          '{nome}': String(nome).split(' ')[0] || 'Cliente',
+          '{booking_id}': ref,
+          '{booking_ref}': ref,
+          '{numero_rata}': String(rata.numero),
+          '{importo}': (rata.importo_cents / 100).toFixed(2),
+          '{amount}': (rata.importo_cents / 100).toFixed(2),
+          '{scadenza}': new Date(`${domani}T12:00:00Z`).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Rome' }),
+        },
+      }),
+    }).catch(e => console.error(`[rate-prelievo] promemoria rata ${rata.id}:`, e))
+    esiti.promemoria++
   }
 
   console.log('[rate-prelievo]', JSON.stringify(esiti))

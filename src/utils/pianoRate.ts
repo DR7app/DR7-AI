@@ -51,9 +51,10 @@ export function normalizzaConfigRate(raw: unknown): ConfigRate {
   }
 }
 
-export type Frequenza = 'settimanale' | 'bisettimanale' | 'mensile'
+export type Frequenza = 'giornaliero' | 'settimanale' | 'bisettimanale' | 'mensile'
 
 export const ETICHETTE_FREQUENZA: Record<Frequenza, string> = {
+  giornaliero: 'Ogni giorno',
   settimanale: 'Ogni settimana',
   bisettimanale: 'Ogni 2 settimane',
   mensile: 'Ogni mese',
@@ -83,6 +84,7 @@ const giorniNelMese = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getU
  *  - rata: importo di ogni rata (centesimi). L'ultima prende il resto;
  *  - mensile: `giorno` = giorno del mese (1-31; nei mesi corti, l'ultimo giorno);
  *  - settimanale / bisettimanale: `giorno` = giorno della settimana (1 = lunedi ... 7 = domenica);
+ *  - giornaliero: ogni giorno a partire da `inizio` (`giorno` ignorato);
  *  - inizio: prima data possibile (YYYY-MM-DD), compresa.
  */
 export function calcolaPianoRate(p: {
@@ -108,6 +110,12 @@ export function calcolaPianoRate(p: {
       date.push(isoData(y, m, Math.min(g, giorniNelMese(y, m))))
       m++; if (m > 12) { m = 1; y++ }
     }
+  } else if (p.frequenza === 'giornaliero') {
+    const t = new Date(Date.UTC(y0, m0 - 1, d0))
+    while (date.length < n) {
+      date.push(isoData(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()))
+      t.setUTCDate(t.getUTCDate() + 1)
+    }
   } else {
     const g = Math.min(Math.max(1, Math.round(p.giorno)), 7)
     const t = new Date(Date.UTC(y0, m0 - 1, d0))
@@ -125,6 +133,12 @@ export function calcolaPianoRate(p: {
     scadenza,
     importo_cents: i < n - 1 ? rata : resto - rata * (n - 1),
   }))
+}
+
+/** Giorno dopo (YYYY-MM-DD). */
+export function giornoDopo(d: string): string {
+  const t = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 1))
+  return isoData(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate())
 }
 
 /** Giorni interi tra due date YYYY-MM-DD (b - a). */

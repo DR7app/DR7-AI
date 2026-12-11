@@ -74,7 +74,7 @@ function prepara(rate: Riga[], extraBooking: Riga = {}) {
   esitoCarta = 'EXECUTED'
   db.centralina_pro_config = [{ id: 'main', config: { rate: { attivo: true, ora_prelievo: 9, giorni_validita_link: 1, giorni_allarme: 3, max_rate: 36 } } }]
   db.bookings = [{ id: 'b1000000-0000', status: 'confirmed', customer_name: 'Mario Rossi', customer_email: 'm@x.it', customer_phone: '+393331112223', price_total: 700000, amount_paid: 100000, booking_details: { amountPaid: 100000 }, ...extraBooking }]
-  db.booking_rate = rate.map((r, i) => ({ id: `r${i + 1}`, booking_id: 'b1000000-0000', numero: i + 1, stato: 'da_pagare', contract_id: null, carta_tentata_at: null, link_inviato_at: null, allarme_at: null, in_lavorazione_at: null, ...r }))
+  db.booking_rate = rate.map((r, i) => ({ id: `r${i + 1}`, booking_id: 'b1000000-0000', numero: i + 1, stato: 'da_pagare', contract_id: null, carta_tentata_at: null, carta_esito: null, link_inviato_at: null, allarme_at: null, in_lavorazione_at: null, promemoria_inviato_at: '2000-01-01', ...r }))
 }
 
 beforeEach(() => {
@@ -107,31 +107,77 @@ describe('rate-prelievo-cron', () => {
     expect(chiamate).toHaveLength(0)
   })
 
-  it('carta rifiutata: un tentativo, poi link; il link si rinnova solo dopo 1 giorno', async () => {
+  it('carta rifiutata: messaggio "Rata non addebitata" col link; carta ritentata ogni giorno finche\' passa', async () => {
     prepara([{ scadenza: '2027-01-07', importo_cents: 150000, contract_id: 'CARTA1' }])
     esitoCarta = 'DECLINED'
     await giro('2027-01-07T08:30:00Z')
     expect(conta('/orders/mit')).toBe(1)
     expect(conta('nexi-pay-by-link')).toBe(1)
-    expect(conta('send-whatsapp-notification')).toBe(1)
+    const wa = chiamate.filter(c => c.url.includes('send-whatsapp-notification'))
+    expect(wa).toHaveLength(1)
+    expect(wa[0].body.templateKey).toBe('rata_non_addebitata')
+    expect(wa[0].body.templateVars).toMatchObject({ '{numero_rata}': '1', '{importo}': '1500.00', '{scadenza}': '07/01/2027' })
     const link = chiamate.find(c => c.url.includes('nexi-pay-by-link'))!.body
     expect(link).toMatchObject({ paymentPurpose: 'rata', rataId: 'r1', amount: 1500, expirationHours: 24 })
     expect(db.booking_rate[0]).toMatchObject({ stato: 'da_pagare', carta_esito: 'DECLINED' })
 
-    await giro('2027-01-07T12:30:00Z') // stesso giorno
+    await giro('2027-01-07T12:30:00Z') // stesso giorno: niente
     expect(conta('/orders/mit')).toBe(1)
     expect(conta('nexi-pay-by-link')).toBe(1)
 
-    await giro('2027-01-08T08:30:00Z') // giorno dopo
-    expect(conta('/orders/mit')).toBe(1)
+    await giro('2027-01-08T08:30:00Z') // giorno dopo: carta di nuovo, ancora rifiutata, nuovo messaggio
+    expect(conta('/orders/mit')).toBe(2)
     expect(conta('nexi-pay-by-link')).toBe(2)
+
+    esitoCarta = 'EXECUTED'
+    await giro('2027-01-09T08:30:00Z') // terzo giorno: passa, niente messaggio
+    expect(conta('/orders/mit')).toBe(3)
+    expect(conta('nexi-pay-by-link')).toBe(2)
+    expect(db.booking_rate[0]).toMatchObject({ stato: 'pagata', pagata_con: 'carta' })
+    expect(conta('generate-invoice-from-booking')).toBe(1)
+
+    await giro('2027-01-10T08:30:00Z') // pagata: piu' niente
+    expect(conta('/orders/mit')).toBe(3)
   })
 
-  it('senza carta: solo link', async () => {
+  it('esito sconosciuto (giro interrotto): la carta non si riprova da sola, parte il link', async () => {
+    prepara([{ scadenza: '2027-01-07', importo_cents: 150000, contract_id: 'CARTA1', stato: 'in_lavorazione', in_lavorazione_at: '2027-01-07T08:31:00.000Z', carta_tentata_at: '2027-01-07T08:31:00.000Z' }])
+    await giro('2027-01-08T08:30:00Z')
+    expect(conta('/orders/mit')).toBe(0)
+    expect(conta('nexi-pay-by-link')).toBe(1)
+    expect(chiamate.find(c => c.url.includes('send-whatsapp-notification'))!.body.templateKey).toBe('payment_link_customer')
+  })
+
+  it('promemoria il giorno prima, una volta', async () => {
+    prepara([{ scadenza: '2027-01-08', importo_cents: 150000, contract_id: 'CARTA1', promemoria_inviato_at: null }])
+    await giro('2027-01-07T08:30:00Z')
+    await giro('2027-01-07T09:30:00Z')
+    const wa = chiamate.filter(c => c.url.includes('send-whatsapp-notification'))
+    expect(wa).toHaveLength(1)
+    expect(wa[0].body).toMatchObject({ templateKey: 'rata_promemoria', customPhone: '+393331112223' })
+    expect(wa[0].body.templateVars).toMatchObject({ '{numero_rata}': '1', '{importo}': '1500.00', '{scadenza}': '08/01/2027' })
+    expect(conta('/orders/mit')).toBe(0)
+  })
+
+  it('ogni giorno: rate giornaliere addebitate un giorno alla volta', async () => {
+    prepara([{ scadenza: '2027-01-07', importo_cents: 10000, contract_id: 'CARTA1' }, { scadenza: '2027-01-08', importo_cents: 10000, contract_id: 'CARTA1' }])
+    await giro('2027-01-07T08:30:00Z')
+    expect(conta('/orders/mit')).toBe(1)
+    await giro('2027-01-08T08:30:00Z')
+    expect(conta('/orders/mit')).toBe(2)
+    expect(db.booking_rate.map(r => r.stato)).toEqual(['pagata', 'pagata'])
+  })
+
+  it('senza carta: solo link, rinnovato dopo 1 giorno', async () => {
     prepara([{ scadenza: '2027-01-07', importo_cents: 150000 }])
     await giro('2027-01-07T08:30:00Z')
     expect(conta('/orders/mit')).toBe(0)
     expect(conta('nexi-pay-by-link')).toBe(1)
+    expect(chiamate.find(c => c.url.includes('send-whatsapp-notification'))!.body.templateKey).toBe('payment_link_customer')
+    await giro('2027-01-07T15:30:00Z')
+    expect(conta('nexi-pay-by-link')).toBe(1)
+    await giro('2027-01-08T08:30:00Z')
+    expect(conta('nexi-pay-by-link')).toBe(2)
   })
 
   it('due giri insieme: la carta si addebita una volta sola', async () => {
