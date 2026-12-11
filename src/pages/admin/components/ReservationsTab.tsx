@@ -8182,7 +8182,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
         bozzaRateRef.current = null
         try {
           const esito = await creaPianoRate(insertedBooking.id, bozzaRate)
-          toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto delle rate inviato in firma' : ''}`, { duration: 6000 })
+          toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto delle rate inviato in firma' : ''}${esito.linkCartaInviato ? ', link per la carta inviato' : ''}`, { duration: 6000 })
           if (esito.avviso) toast.error(esito.avviso, { duration: 9000 })
         } catch (e) {
           toast.error('Prenotazione salvata, ma il piano a rate non e\' stato creato: ' + ((e as Error).message || '') + '. Crealo dalla modifica della prenotazione.', { duration: 10000 })
@@ -12320,6 +12320,29 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                   </p>
                 )}
               </div>
+              {/* 11/12/2026: pagamento a rate (acconto = Importo Pagato, resto a rate),
+                  subito sotto Importo Pagato (direzione).
+                  Prenotazione nuova: il piano si sceglie qui e si crea dopo il Salva. */}
+              {(
+                <PianoRateBox
+                  key={editingId || `nuova-${rateBoxSessione}`}
+                  bookingId={editingId || null}
+                  onBozza={editingId ? undefined : impostaBozzaRate}
+                  onAcconto={editingId ? undefined : (v: string) => {
+                    // 11/12/2026: l'acconto del piano a rate e' l'Importo Pagato. Stato
+                    // coerente da solo: niente = Da Saldare, meno del totale = Parziale.
+                    // "Pagato" metteva Importo Pagato = Totale e il piano spariva.
+                    setFormData(prev => {
+                      const paid = eurToCents(v || '0')
+                      const tot = eurToCents(prev.total_amount || '0')
+                      return { ...prev, amount_paid: v || '0', payment_status: paid <= 0 ? 'pending' : paid >= tot ? 'paid' : 'partial' }
+                    })
+                  }}
+                  customerId={formData.customer_id || null}
+                  totaleEur={parseFloat(String(formData.total_amount || '0').replace(',', '.')) || 0}
+                  pagatoEur={parseFloat(String(formData.amount_paid || '0').replace(',', '.')) || 0}
+                />
+              )}
               {/* Revenue Management — Prezzo Suggerito/Auto */}
               {(revenueSuggestion || revenueLoading) && (
                 <div className={`border rounded-lg p-3 space-y-2 ${
@@ -12788,28 +12811,6 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                 value={formData.currency}
                 onChange={(e) => { const v = e.target.value; setFormData(prev => ({ ...prev, currency: v })) }}
               />
-              {/* 11/12/2026: pagamento a rate (acconto = Importo Pagato, resto a rate).
-                  Prenotazione nuova: il piano si sceglie qui e si crea dopo il Salva. */}
-              {(
-                <PianoRateBox
-                  key={editingId || `nuova-${rateBoxSessione}`}
-                  bookingId={editingId || null}
-                  onBozza={editingId ? undefined : impostaBozzaRate}
-                  onAcconto={editingId ? undefined : (v: string) => {
-                    // 11/12/2026: l'acconto del piano a rate e' l'Importo Pagato. Stato
-                    // coerente da solo: niente = Da Saldare, meno del totale = Parziale.
-                    // "Pagato" metteva Importo Pagato = Totale e il piano spariva.
-                    setFormData(prev => {
-                      const paid = eurToCents(v || '0')
-                      const tot = eurToCents(prev.total_amount || '0')
-                      return { ...prev, amount_paid: v || '0', payment_status: paid <= 0 ? 'pending' : paid >= tot ? 'paid' : 'partial' }
-                    })
-                  }}
-                  customerId={formData.customer_id || null}
-                  totaleEur={parseFloat(String(formData.total_amount || '0').replace(',', '.')) || 0}
-                  pagatoEur={parseFloat(String(formData.amount_paid || '0').replace(',', '.')) || 0}
-                />
-              )}
             </div>
 
             {/* Riepilogo Totale - shows breakdown with delivery/pickup fees + KM packages.

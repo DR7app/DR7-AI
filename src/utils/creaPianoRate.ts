@@ -25,6 +25,8 @@ export interface BozzaPianoRate {
   giorno2: number | null
   contractId: string | null
   cartaEtichetta: string | null
+  /** Nessuna carta: dopo il contratto parte al cliente il link di verifica a 0 euro. */
+  nuovaCarta?: boolean
   rate: RataCalcolata[]
 }
 
@@ -33,6 +35,7 @@ export interface EsitoPianoRate {
   nRate: number
   pratica: number | null
   firmaInviata: boolean
+  linkCartaInviato: boolean
   avviso: string | null
 }
 
@@ -100,12 +103,20 @@ export async function creaPianoRate(bookingId: string, bozza: BozzaPianoRate, nu
   }
 
   let firmaInviata = false
+  let linkCartaInviato = false
   if (pianoId) {
     const esito = await inviaContrattoRate(pianoId)
     firmaInviata = esito.ok
     if (!esito.ok) avviso = `Rate create, ma il contratto delle rate non e' partito: ${esito.errore}`
+    // Prima il contratto, poi il link per la carta (verifica a 0 euro).
+    if (bozza.nuovaCarta) {
+      const link = await chiediNuovaCarta(pianoId)
+      linkCartaInviato = link.ok && !!link.inviato
+      if (!link.ok) avviso = (avviso ? avviso + ' ' : '') + `Link per la carta non creato: ${link.errore}. Usa "Cambia carta".`
+      else if (!link.inviato) avviso = (avviso ? avviso + ' ' : '') + 'Link per la carta creato ma WhatsApp non partito: copialo da "Cambia carta".'
+    }
   }
-  return { pianoId, nRate: bozza.rate.length, pratica, firmaInviata, avviso }
+  return { pianoId, nRate: bozza.rate.length, pratica, firmaInviata, linkCartaInviato, avviso }
 }
 
 /** Compila il contratto del piano; invia=true lo manda anche in firma (DR7 Trust). */
@@ -119,6 +130,22 @@ export async function inviaContrattoRate(pianoId: string, invia = true): Promise
     const out = await res.json().catch(() => ({}))
     if (!res.ok) return { ok: false, errore: out.error || `HTTP ${res.status}` }
     return { ok: true, documentoUrl: out.documentoUrl }
+  } catch (e) {
+    return { ok: false, errore: (e as Error).message || 'errore di rete' }
+  }
+}
+
+/** Link di verifica a 0 euro per la carta delle rate (rate-cambia-carta). */
+export async function chiediNuovaCarta(pianoId: string): Promise<{ ok: boolean; inviato?: boolean; errore?: string }> {
+  try {
+    const res = await authFetch('/.netlify/functions/rate-cambia-carta', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pianoId, nuovaCarta: true }),
+    })
+    const out = await res.json().catch(() => ({}))
+    if (!res.ok) return { ok: false, errore: out.error || `HTTP ${res.status}` }
+    return { ok: true, inviato: !!out.inviato }
   } catch (e) {
     return { ok: false, errore: (e as Error).message || 'errore di rete' }
   }

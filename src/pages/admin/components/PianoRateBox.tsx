@@ -63,6 +63,8 @@ const dataIt = (iso: string | null) => {
   const d = iso.length === 10 ? new Date(`${iso}T12:00:00Z`) : new Date(iso)
   return d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Rome' })
 }
+// 11/12/2026: "Nuova carta" = link di verifica a 0 euro al cliente dopo il contratto.
+const NUOVA_CARTA = '__nuova__'
 const centesimi = (v: string) => Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 100)
 
 export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoEur, onBozza, onAcconto }: {
@@ -129,7 +131,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   }, [])
 
   useEffect(() => {
-    if (!customerId) { setCarte([]); setCarta(''); return }
+    if (!customerId) { setCarte([]); setCarta(NUOVA_CARTA); return }
     supabase.from('customers_extended').select('metadata').eq('id', customerId).maybeSingle()
       .then(({ data }) => {
         // Solo carte tokenizzate e addebitabili: una carta "non addebitabile"
@@ -142,7 +144,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
         }))
         setCarte(lista)
         const pred = lista.find(c => c.predefinita) || lista[0]
-        setCarta(pred ? pred.contractId : '')
+        setCarta(pred ? pred.contractId : NUOVA_CARTA)
       })
   }, [customerId])
 
@@ -159,8 +161,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
       frequenza,
       giorno,
       giorno2: frequenza === 'due_volte_mese' ? giorno2 : null,
-      contractId: carta || null,
+      contractId: carta && carta !== NUOVA_CARTA ? carta : null,
       cartaEtichetta: carte.find(c => c.contractId === carta)?.etichetta || null,
+      nuovaCarta: carta === NUOVA_CARTA,
       rate: anteprima,
     }
   }, [aperto, anteprima, config.max_rate, importoRata, frequenza, giorno, giorno2, carta, carte])
@@ -184,14 +187,14 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
     if (anteprima.length > config.max_rate) return toast.error(`Troppe rate (${anteprima.length}): il massimo in Centralina Pro e' ${config.max_rate}`)
     if (!bozza) return
     const testo = `Creare ${anteprima.length} rate per ${euro(restoCents)}?\n\n`
-      + `${carta ? 'Ogni rata si addebita sulla carta scelta; se non passa, parte il link di pagamento.' : 'Nessuna carta salvata: si usera\' la carta con cui il cliente paga il link (acconto o prima rata).'}\n\n`
+      + `${carta !== NUOVA_CARTA ? 'Ogni rata si addebita sulla carta scelta; se non passa, parte il link di pagamento.' : 'Nuova carta: dopo il contratto, al cliente parte il link per registrare la carta (verifica a 0 euro, nessun addebito).'}\n\n`
       + 'Al cliente parte subito, in firma con DR7 Trust, l\'Autorizzazione all\'addebito automatico.\n\n'
       + 'Totale e Importo Pagato devono essere gia\' salvati sulla prenotazione.'
     if (!window.confirm(testo)) return
     setSalvataggio(true)
     try {
       const esito = await creaPianoRate(bookingId, bozza, ultimoNumero)
-      toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto inviato in firma' : ''}`)
+      toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto inviato in firma' : ''}${esito.linkCartaInviato ? ', link per la carta inviato' : ''}`)
       if (esito.avviso) toast.error(esito.avviso, { duration: 9000 })
       setAperto(false)
       await carica()
@@ -387,11 +390,12 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
               <label className="block text-xs text-theme-text-secondary mb-1">Carta da addebitare</label>
               <select value={carta} onChange={e => setCarta(e.target.value)} className={stile}>
                 {carte.map(c => <option key={c.contractId} value={c.contractId}>{c.etichetta}</option>)}
-                <option value="">Nessuna carta salvata: quella con cui il cliente paga il link</option>
+                <option value={NUOVA_CARTA}>Nuova carta: link al cliente per registrarla (0 €)</option>
               </select>
-              {!carte.length && (
+              {carta === NUOVA_CARTA && (
                 <p className="text-xs text-theme-text-muted mt-1">
-                  Il cliente non ha carte salvate: la carta con cui paga il link (acconto o prima rata) diventa la carta delle rate.
+                  Al Salva parte il contratto delle rate e subito dopo il link per la carta (verifica a 0 euro, nessun addebito).
+                  Quando il cliente la registra diventa la carta di tutte le rate.
                 </p>
               )}
             </div>
