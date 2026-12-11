@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { supabase } from '../../../supabaseClient'
 import MoneyInput from '../../../components/MoneyInput'
+import EuropeanDateInput from '../../../components/EuropeanDateInput'
 import { listCardsFromMetadata } from '../../../utils/nexiCards'
 import {
   CONFIG_RATE_DEFAULT, ETICHETTE_FREQUENZA, GIORNI_SETTIMANA, RATE_CONFIG_KEY,
@@ -356,7 +357,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             )}
             <div>
               <label className="block text-xs text-theme-text-secondary mb-1">Prima rata a partire dal</label>
-              <input type="date" value={inizio} onChange={e => setInizio(e.target.value)} className={stile} />
+              <EuropeanDateInput value={inizio} onChange={setInizio} className={stile} />
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs text-theme-text-secondary mb-1">Carta da addebitare</label>
