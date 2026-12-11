@@ -1,7 +1,7 @@
 import { getCorsOrigin } from './cors-headers'
 import { Handler } from '@netlify/functions';
 import { scopoPagamento } from './utils/scopoPagamento';
-import { registraRataPagata, collegaCartaAlleRate } from './utils/rate';
+import { registraRataPagata, collegaCartaAlleRate, applicaCartaAlPiano } from './utils/rate';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { detectCardType, logCardAttempt, voidNexiTransaction, cancelBooking, notifyPrepaidBlocked } from './prepaid-card-guard';
@@ -224,7 +224,7 @@ async function verificaOrdineSuNexi(orderId: string): Promise<'paid' | 'not_paid
         // Un ordine puo' avere piu' tentativi: basta un'autorizzazione riuscita.
         if (Array.isArray(data?.operations)) {
             const ok = data.operations.some((o: any) => pagato(o?.operationResult)
-                && ['AUTHORIZATION', 'CAPTURE'].includes(String(o?.operationType || '').toUpperCase()));
+                && ['AUTHORIZATION', 'CAPTURE', 'CARD_VERIFICATION', 'VERIFY'].includes(String(o?.operationType || '').toUpperCase()));
             if (ok) return 'paid';
         }
         console.warn(`[nexi-payment-callback] Ordine ${orderId} non risulta incassato su Nexi:`, JSON.stringify(data).substring(0, 300));
@@ -502,6 +502,38 @@ const handler: Handler = async (event) => {
                 }
             }
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'cauzione_incassata' : 'cauzione_payment_failed' }) };
+        }
+
+        // ── CAMBIO CARTA DI UN PIANO A RATE (11/12/2026) ──────────────────
+        // Link di VERIFICA a 0 euro (rate-cambia-carta): nessun incasso. Carta
+        // verificata = va sulla scheda del cliente (dall'id cliente salvato
+        // nel link, mai per nome o email) e sulle rate non pagate del piano.
+        // Si esce subito: non e' un pagamento, nessuna prenotazione si tocca.
+        if (paymentPurpose === 'cambio_carta_rate') {
+            const pianoIdCb = transaction.metadata?.piano_id;
+            if (isSuccess && contractId && pianoIdCb) {
+                try {
+                    const carta = await leggiCartaNexi(operationId, transaction.order_id, paymentCircuit);
+                    const etichetta = [carta.nexi_card_masked_pan, carta.nexi_card_circuit].filter(Boolean).join(' · ') || null;
+                    const custIdCb = transaction.metadata?.customer_id;
+                    if (custIdCb) {
+                        const { data: cust } = await supabase.from('customers_extended').select('id, metadata').eq('id', custIdCb).maybeSingle();
+                        if (cust) {
+                            await supabase.from('customers_extended').update({
+                                metadata: applyTokenizedCardUpdate(cust.metadata, {
+                                    nexi_contract_id: contractId, nexi_contract_updated: new Date().toISOString(), ...carta,
+                                }),
+                                updated_at: new Date().toISOString(),
+                            }).eq('id', cust.id);
+                        }
+                    }
+                    await applicaCartaAlPiano(supabase, pianoIdCb, contractId, etichetta);
+                    console.log(`[nexi-payment-callback] Piano ${pianoIdCb}: nuova carta ${contractId} (${etichetta || 'senza numero'})`);
+                } catch (e) {
+                    console.error('[nexi-payment-callback] Cambio carta rate non applicato:', e);
+                }
+            }
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'carta_verificata' : 'carta_non_verificata' }) };
         }
 
         // ── RATA DI UN PAGAMENTO A RATE (11/12/2026) ──────────────────────

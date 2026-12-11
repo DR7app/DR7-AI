@@ -8,6 +8,7 @@ import {
   calcolaPianoRate, normalizzaConfigRate, oggiRoma, type ConfigRate, type Frequenza,
 } from '../../../utils/pianoRate'
 import { creaPianoRate, inviaContrattoRate, type BozzaPianoRate } from '../../../utils/creaPianoRate'
+import CambiaCartaRate from './CambiaCartaRate'
 
 /**
  * PAGAMENTO A RATE nella prenotazione (11/12/2026, direzione).
@@ -52,6 +53,7 @@ interface Piano {
   firma_inviata_at: string | null
   firma_errore: string | null
   carta_etichetta: string | null
+  contract_id: string | null
 }
 
 const euro = (cents: number) => `€ ${(cents / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -108,7 +110,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
     setDisponibile(true)
     const { data: p, error: eP } = await supabase
       .from('booking_rate_piani')
-      .select('id, numero_pratica, riferimento_mandato, stato, documento_url, firma_request_id, firma_inviata_at, firma_errore, carta_etichetta')
+      .select('id, numero_pratica, riferimento_mandato, stato, documento_url, firma_request_id, firma_inviata_at, firma_errore, carta_etichetta, contract_id')
       .eq('booking_id', bookingId)
       .order('numero_pratica', { ascending: true })
     setPiani(eP ? [] : ((p || []) as Piano[]))
@@ -256,6 +258,11 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             <button type="button" disabled={invioId === p.id} onClick={() => contratto(p, false)} className="text-dr7-gold hover:underline disabled:opacity-50">Scarica contratto</button>
             <button type="button" disabled={invioId === p.id} onClick={() => contratto(p, true)} className="text-dr7-gold hover:underline disabled:opacity-50">{p.firma_inviata_at ? 'Rinvia in firma' : 'Invia in firma'}</button>
           </span>
+          {rate.some(r => r.stato === 'da_pagare') && (
+            <div className="w-full">
+              <CambiaCartaRate pianoId={p.id} customerId={customerId || null} cartaAttuale={p.contract_id} onCambiata={() => { void carica() }} />
+            </div>
+          )}
         </div>
       ))}
 

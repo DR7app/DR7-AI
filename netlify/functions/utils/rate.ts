@@ -110,3 +110,22 @@ export async function collegaCartaAlleRate(supabase: any, bookingId: string, con
   }
   return n
 }
+
+/**
+ * 11/12/2026: cambio carta di un piano a rate (rate-cambia-carta e callback
+ * della verifica a 0 euro). La carta nuova va sul piano e su tutte le rate
+ * NON ancora pagate; le pagate (e quelle con addebito in corso) non si
+ * toccano. carta_esito resta: un 'esito sconosciuto' deve continuare a
+ * fermare il cron (possibile doppio addebito).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function applicaCartaAlPiano(supabase: any, pianoId: string, contractId: string, etichetta: string | null): Promise<void> {
+  const { error: eR } = await supabase.from('booking_rate')
+    .update({ contract_id: contractId })
+    .eq('piano_id', pianoId).eq('stato', 'da_pagare')
+  if (eR) throw new Error('Rate non aggiornate: ' + eR.message)
+  const { error: eP } = await supabase.from('booking_rate_piani')
+    .update({ contract_id: contractId, carta_etichetta: etichetta })
+    .eq('id', pianoId)
+  if (eP) throw new Error('Piano non aggiornato: ' + eP.message)
+}

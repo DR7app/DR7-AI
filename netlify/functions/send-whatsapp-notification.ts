@@ -81,7 +81,7 @@ async function sendEmailViaResend(to: string, subject: string, html: string, bus
 const CHIAVI_TRANSAZIONALI = new Set([
   'payment_link_customer', 'pro_richiesta_pagamento',
   'sollecito_pagamento',
-  'rata_non_addebitata', 'pro_rata_non_addebitata', 'rata_promemoria', 'pro_rata_promemoria',
+  'rata_non_addebitata', 'pro_rata_non_addebitata', 'rata_promemoria', 'pro_rata_promemoria', 'rata_cambio_carta', 'pro_rata_cambio_carta',
   'signature_request_link', 'document_signature_link', 'signature_otp_whatsapp',
   'invoice_pdf_whatsapp', 'penalty_invoice_pdf_whatsapp',
   'deposit_request_customer', 'deposit_return_iban',

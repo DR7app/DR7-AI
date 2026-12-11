@@ -283,7 +283,7 @@ const EVENT_GROUPS: Array<{ label: string; color: string; keys: string[]; area: 
       // quindi non compariva nell'elenco e non era selezionabile.
       'sollecito_pagamento',
       // 11/12/2026: pagamento a rate, addebito carta non riuscito (con link).
-      'rata_promemoria', 'rata_non_addebitata',
+      'rata_promemoria', 'rata_non_addebitata', 'rata_cambio_carta',
       'booking_confirmed_da_saldare',
       'booking_paid_cash', 'booking_paid_card', 'booking_paid_bank_transfer', 'booking_paid_paypal', 'booking_paid_wallet',
       'payment_received_extension', 'payment_received_extension_admin',

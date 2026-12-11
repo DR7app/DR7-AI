@@ -53,6 +53,7 @@ export const OLD_TO_PRO: Record<string, string> = {
   // 11/12/2026: rata non addebitata sulla carta, con il link per pagarla (rate-prelievo-cron).
   rata_non_addebitata: 'pro_rata_non_addebitata',
   rata_promemoria: 'pro_rata_promemoria',
+  rata_cambio_carta: 'pro_rata_cambio_carta',
   rental_da_saldare_customer: 'pro_richiesta_pagamento',
   // Sollecito pagamento — promemoria al cliente con debito ancora aperto
   // ("Invia Sollecito" in UnpaidBookingsTab + auto-resend ogni 48h dal cron
@@ -195,6 +196,7 @@ export const EVENT_DESCRIPTIONS: Record<string, string> = {
   // Pagamenti
   payment_link_customer: 'Quando si invia il link di pagamento al cliente',
   rata_promemoria: 'Pagamento a rate: promemoria il giorno prima della rata ("tra 24 ore")',
+  rata_cambio_carta: 'Pagamento a rate: link di verifica a 0 euro per cambiare la carta delle rate',
   rata_non_addebitata: 'Pagamento a rate: addebito della rata sulla carta non riuscito (ogni giorno finche\' non e\' pagata, con il link)',
   rental_da_saldare_customer: 'Promemoria noleggio da saldare',
   booking_cancelled_whatsapp: 'Annullamento prenotazione (admin annulla manualmente o cron pagamento non riuscito)',
