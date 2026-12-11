@@ -61,8 +61,9 @@ export default function CambiaCartaRate({ pianoId, pianiPratica, customerId, car
       })
   }, [aperto, customerId, cartaAttuale])
 
-  async function conferma() {
-    const nuova = scelta === NUOVA
+  // 11/12/2026 (direzione): "Rinvia tokenizzazione" = nuovo link a 0 euro, senza aprire il menu.
+  async function conferma(forzaNuova = false) {
+    const nuova = forzaNuova || scelta === NUOVA
     const testo = nuova
       ? 'Mandare al cliente il link per registrare una nuova carta (verifica a 0 euro, nessun addebito)?\n\nFinche\' il cliente non la registra, le rate restano sulla carta attuale.'
       : 'Usare questa carta per tutte le rate non ancora pagate della pratica del cliente? Le rate gia\' pagate non cambiano.'
@@ -109,7 +110,12 @@ export default function CambiaCartaRate({ pianoId, pianiPratica, customerId, car
         </p>
       )}
       {!aperto ? (
-        <button type="button" onClick={() => setAperto(true)} className="text-xs text-dr7-gold hover:underline">Cambia carta</button>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={() => setAperto(true)} className="text-xs text-dr7-gold hover:underline">Cambia carta</button>
+          <button type="button" onClick={() => { void conferma(true) }} disabled={invio} className="text-xs text-dr7-gold hover:underline disabled:opacity-50">
+            {invio ? 'Invio...' : 'Rinvia tokenizzazione (link 0 €)'}
+          </button>
+        </div>
       ) : (
         <div className="flex flex-col sm:flex-row gap-2">
           <select value={scelta} onChange={e => setScelta(e.target.value)} className={stile}>
@@ -118,7 +124,7 @@ export default function CambiaCartaRate({ pianoId, pianiPratica, customerId, car
           </select>
           <div className="flex gap-2 shrink-0">
             <button type="button" onClick={() => setAperto(false)} className="px-3 py-1.5 rounded-lg text-xs border border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover">Chiudi</button>
-            <button type="button" onClick={conferma} disabled={invio} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-dr7-gold text-white hover:opacity-90 disabled:opacity-50">
+            <button type="button" onClick={() => { void conferma() }} disabled={invio} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-dr7-gold text-white hover:opacity-90 disabled:opacity-50">
               {invio ? 'Invio...' : 'Conferma'}
             </button>
           </div>

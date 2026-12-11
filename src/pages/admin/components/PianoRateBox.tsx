@@ -185,7 +185,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   // Niente azzeramento allo smontaggio: un passaggio di conferma (OTP, avvisi)
   // che nasconde il modulo prima dell'insert faceva perdere il piano. Lo
   // azzera ReservationsTab quando apre una prenotazione nuova.
-  useEffect(() => { if (modoBozza) onBozza?.(bozza) }, [modoBozza, bozza, onBozza])
+  // 11/12/2026: anche in modifica il piano compilato sale al Salva (mai se c'e' gia' un piano in corso).
+  const pianoInCorso = rate.some(r => r.stato === 'da_pagare' || r.stato === 'in_lavorazione')
+  useEffect(() => { onBozza?.(pianoInCorso ? null : bozza) }, [pianoInCorso, bozza, onBozza])
 
   const attive = rate.filter(r => r.stato !== 'annullata')
   // Un piano nuovo si puo' impostare quando non c'e' nessuna rata ancora da pagare.
@@ -471,6 +473,12 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
                 : restoCents <= 0 ? 'Nessuna rata verra\' creata: niente da rateizzare.' : 'Inserisci numero e importo delle rate per vedere il piano.'}
             </p>
           ) : (
+            <>
+            <p className="text-xs text-theme-text-muted">
+              {bozza
+                ? `${bozza.rate.length} rate: si creano al Salva della prenotazione (o subito con il tasto qui sotto) e parte in firma l'Autorizzazione all'addebito automatico.`
+                : restoCents <= 0 ? 'Nessuna rata verra\' creata: niente da rateizzare.' : 'Inserisci numero e importo delle rate per vedere il piano.'}
+            </p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setAperto(false)} className="px-3 py-1.5 rounded-lg text-xs border border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover">Chiudi</button>
               <button
@@ -482,6 +490,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
                 {salvataggio ? 'Creazione...' : `Crea ${anteprima.length || ''} rate`}
               </button>
             </div>
+            </>
           )}
         </div>
       )}

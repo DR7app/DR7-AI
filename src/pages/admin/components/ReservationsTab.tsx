@@ -8177,11 +8177,20 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       // Il piano e il suo contratto (Autorizzazione all'addebito automatico,
       // in firma con DR7 Trust) nascono ora che c'e' l'id. Il contratto di
       // noleggio resta quello normale. Non blocca il salvataggio.
-      if (!editingId && insertedBooking?.id && bozzaRateRef.current) {
+      // 11/12/2026: anche in MODIFICA. Prima il piano compilato nel riquadro
+      // nasceva solo col tasto "Crea X rate": col Salva non partiva nulla.
+      const idPerRate = editingId || insertedBooking?.id
+      if (idPerRate && bozzaRateRef.current) {
         const bozzaRate = bozzaRateRef.current
         bozzaRateRef.current = null
         try {
-          const esito = await creaPianoRate(insertedBooking.id, bozzaRate)
+          let numeroDa = 0
+          if (editingId) {
+            // Le rate vecchie (annullate o pagate) restano: i numeri continuano.
+            const { data: vecchie } = await supabase.from('booking_rate').select('numero').eq('booking_id', editingId)
+            numeroDa = (vecchie || []).reduce((m: number, r: { numero: number }) => Math.max(m, r.numero || 0), 0)
+          }
+          const esito = await creaPianoRate(idPerRate, bozzaRate, numeroDa)
           toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto delle rate inviato in firma' : ''}${esito.linkCartaInviato ? ', link per la carta inviato' : ''}`, { duration: 6000 })
           if (esito.avviso) toast.error(esito.avviso, { duration: 9000 })
         } catch (e) {
@@ -12327,8 +12336,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                 <PianoRateBox
                   key={editingId || `nuova-${rateBoxSessione}`}
                   bookingId={editingId || null}
-                  onBozza={editingId ? undefined : impostaBozzaRate}
-                  onAcconto={editingId ? undefined : (v: string) => {
+                  onBozza={impostaBozzaRate}
+                  onAcconto={(v: string) => {
                     // 11/12/2026: l'acconto del piano a rate e' l'Importo Pagato. Stato
                     // coerente da solo: niente = Da Saldare, meno del totale = Parziale.
                     // "Pagato" metteva Importo Pagato = Totale e il piano spariva.
