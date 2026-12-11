@@ -312,6 +312,14 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
           <p className="text-xs text-theme-text-muted">
             Acconto = Importo Pagato. Da rateizzare: <span className="text-theme-text-primary font-medium">{euro(restoCents)}</span>
           </p>
+          {/* 11/12/2026: prenotazione segnata Pagata (Importo Pagato = Totale) = niente
+              da rateizzare, il piano non nasce. Prima il riquadro taceva. */}
+          {restoCents <= 0 && (
+            <p className="text-xs text-red-600 dark:text-red-400">
+              Niente da rateizzare: l'Importo Pagato copre gia' il Totale. Per le rate metti in Importo Pagato solo l'acconto
+              (0 se non c'e' acconto) e lo stato pagamento su Da saldare / Parziale.
+            </p>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-theme-text-secondary mb-1">Importo di ogni rata (€)</label>
@@ -391,7 +399,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             <p className="text-xs text-theme-text-muted">
               {bozza
                 ? `${bozza.rate.length} rate: si creano al Salva della prenotazione e parte in firma l'Autorizzazione all'addebito automatico, insieme al contratto di noleggio.`
-                : 'Inserisci l\'importo della rata per vedere il piano.'}
+                : restoCents <= 0 ? 'Nessuna rata verra\' creata: niente da rateizzare.' : 'Inserisci l\'importo della rata per vedere il piano.'}
             </p>
           ) : (
             <div className="flex justify-end gap-2">
