@@ -114,9 +114,8 @@ describe('rate-prelievo-cron', () => {
     expect(conta('/orders/mit')).toBe(1)
     expect(conta('nexi-pay-by-link')).toBe(1)
     const wa = chiamate.filter(c => c.url.includes('send-whatsapp-notification'))
-    expect(wa).toHaveLength(1)
-    expect(wa[0].body.templateKey).toBe('rata_non_addebitata')
-    expect(wa[0].body.templateVars).toMatchObject({ '{numero_rata}': '1', '{importo}': '1500.00', '{scadenza}': '07/01/2027' })
+    expect(wa.map(w => w.body.templateKey)).toEqual(['payment_link_customer', 'rata_non_addebitata'])
+    expect(wa[1].body.templateVars).toMatchObject({ '{customer_name}': 'Mario Rossi', '{numero_rata}': '1', '{importo}': '1500.00', '{scadenza}': '07/01/2027' })
     const link = chiamate.find(c => c.url.includes('nexi-pay-by-link'))!.body
     expect(link).toMatchObject({ paymentPurpose: 'rata', rataId: 'r1', amount: 1500, expirationHours: 24 })
     expect(db.booking_rate[0]).toMatchObject({ stato: 'da_pagare', carta_esito: 'DECLINED' })

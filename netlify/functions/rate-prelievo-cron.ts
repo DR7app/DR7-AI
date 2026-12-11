@@ -12,8 +12,8 @@ import { RATE_CONFIG_KEY, normalizzaConfigRate, oggiRoma, oraRoma, giorniTra, gi
  *  1. rata scaduta con carta Nexi salvata: addebito MIT, UN tentativo al
  *     giorno finche' non e' pagata (direzione 11/12). Passa = rata pagata +
  *     fattura (utils/rate.ts).
- *  2. carta rifiutata: lo stesso giorno WhatsApp "Rata non addebitata"
- *     (Messaggi di Sistema Pro, pro_rata_non_addebitata) con il link.
+ *  2. carta rifiutata: lo stesso giorno il link ("Richiesta pagamento") e
+ *     subito dopo "Rata non addebitata" (Messaggi di Sistema Pro).
  *     Senza carta: link con "Richiesta pagamento", rinnovato a scadenza.
  *     Una rata alla volta per prenotazione: la piu' vecchia (un link nuovo
  *     sostituisce quelli in attesa).
@@ -74,9 +74,9 @@ async function addebitaCarta(p: { contractId: string; amountCents: number; descr
 
 /**
  * Link di pagamento della rata + WhatsApp.
- *  - cartaRifiutata: messaggio Pro "Rata non addebitata" (rata_non_addebitata ->
- *    pro_rata_non_addebitata), "non siamo riusciti ad addebitare...";
- *  - senza carta: messaggio "Richiesta pagamento" (payment_link_customer).
+ *  - sempre: il link con il messaggio "Richiesta pagamento" (payment_link_customer);
+ *  - carta rifiutata: subito dopo, il messaggio Pro "Rata non addebitata"
+ *    (rata_non_addebitata -> pro_rata_non_addebitata).
  */
 async function mandaLink(rata: any, b: any, validitaGiorni: number, cartaRifiutata: boolean): Promise<string | null> {
   const importo = rata.importo_cents / 100
@@ -109,7 +109,7 @@ async function mandaLink(rata: any, b: any, validitaGiorni: number, cartaRifiuta
       body: JSON.stringify({
         customPhone: telefono,
         booking: { id: b.id, service_type: b.service_type || 'car_rental' },
-        templateKey: cartaRifiutata ? 'rata_non_addebitata' : 'payment_link_customer',
+        templateKey: 'payment_link_customer',
         templateVars: {
           '{numero_rata}': String(rata.numero),
           '{scadenza}': new Date(`${String(rata.scadenza).slice(0, 10)}T12:00:00Z`).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Rome' }),
@@ -126,6 +126,31 @@ async function mandaLink(rata: any, b: any, validitaGiorni: number, cartaRifiuta
         },
       }),
     }).catch(e => console.error(`[rate-prelievo] WhatsApp rata ${rata.id}:`, e))
+    // Carta rifiutata: dopo il link, il messaggio Pro "Rata non addebitata"
+    // ("...tramite il link che le abbiamo appena inviato").
+    if (cartaRifiutata) {
+      await fetch(`${BASE_URL()}/.netlify/functions/send-whatsapp-notification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customPhone: telefono,
+          booking: { id: b.id, service_type: b.service_type || 'car_rental' },
+          templateKey: 'rata_non_addebitata',
+          templateVars: {
+            '{customer_name}': nome,
+            '{nome}': String(nome).split(' ')[0] || 'Cliente',
+            '{booking_id}': ref,
+            '{booking_ref}': ref,
+            '{numero_rata}': String(rata.numero),
+            '{importo}': importo.toFixed(2),
+            '{amount}': importo.toFixed(2),
+            '{scadenza}': new Date(`${String(rata.scadenza).slice(0, 10)}T12:00:00Z`).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Rome' }),
+            '{link}': link.paymentUrl,
+            '{payment_link}': link.paymentUrl,
+          },
+        }),
+      }).catch(e => console.error(`[rate-prelievo] WhatsApp rata non addebitata ${rata.id}:`, e))
+    }
   } else {
     console.warn(`[rate-prelievo] rata ${rata.id}: cliente senza telefono, link creato ma non inviato`)
   }

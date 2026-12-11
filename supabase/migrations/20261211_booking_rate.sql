@@ -70,16 +70,16 @@ GRANT ALL ON public.booking_rate TO service_role;
 ALTER TABLE public.booking_rate ADD COLUMN IF NOT EXISTS promemoria_inviato_at TIMESTAMPTZ;
 
 -- ── Messaggio "rata non addebitata" (Messaggi di Sistema Pro) ──────────────
--- Ogni giorno in cui l'addebito della rata sulla carta non passa (o il
--- cliente non ha carta) parte questo WhatsApp con il link per pagarla.
+-- Ogni giorno in cui l'addebito della rata sulla carta non passa parte
+-- prima il link ("Richiesta pagamento"), poi questo WhatsApp.
 -- Testo modificabile in Messaggi di Sistema Pro > Pagamenti.
 INSERT INTO public.system_messages
   (message_key, label, description, message_body, is_automatic, is_enabled, include_header, send_email,
    target_service_type, recipient_mode, handled_events)
 SELECT 'pro_rata_non_addebitata',
        'Rata non addebitata',
-       'WhatsApp al cliente quando l''addebito della rata sulla carta non riesce (o non ha carta). Parte ogni giorno finche'' la rata non e'' pagata. Token: {nome}, {numero_rata}, {importo}, {scadenza}, {link}, {expiry}, {booking_ref}',
-       E'Gentile *{nome}*,\n\nnon siamo riusciti ad addebitare sulla sua carta la *rata {numero_rata}* di *€{importo}* (scadenza {scadenza}).\n\nPuo'' pagarla qui:\n{link}\n\nIl link e'' valido {expiry}. Se la rata non viene saldata, domani riproveremo l''addebito sulla carta.\n\nCordiali Saluti,\n*DR7*',
+       'WhatsApp al cliente quando l''addebito della rata sulla carta non riesce, subito dopo il link di pagamento (Richiesta Pagamento). Parte ogni giorno finche'' la rata non e'' pagata. Token: {customer_name}, {nome}, {numero_rata}, {importo}, {scadenza}, {link}, {booking_ref}',
+       E'Gentile {customer_name},\n\nnon è stato possibile completare l''addebito della rata.\n\nPuò effettuare il pagamento tramite il link che le abbiamo appena inviato.\n\nPer le prossime scadenze, la invitiamo a verificare che sulla carta o sul conto siano disponibili fondi sufficienti, così da evitare ritardi nei pagamenti e le eventuali conseguenze previste dal contratto.\n\nGrazie, DR7.',
        false, true, false, false, 'all', 'customer', ARRAY['rata_non_addebitata']::text[]
 WHERE NOT EXISTS (SELECT 1 FROM public.system_messages WHERE message_key = 'pro_rata_non_addebitata');
 
@@ -92,7 +92,7 @@ SELECT 'pro_rata_promemoria',
        'WhatsApp al cliente il giorno prima di ogni rata del pagamento a rate. Token: {nome}, {numero_rata}, {importo}, {scadenza}, {booking_ref}',
        E'Gentile *{nome}*,
 
-le ricordiamo che tra 24 ore scade la *rata {numero_rata}* di *€{importo}* (scadenza {scadenza}).
+       E'Gentile {customer_name},\n\nle ricordiamo che domani è previsto il pagamento della rata.\n\nLa invitiamo a verificare la disponibilità dell''importo sul conto.\n\nGrazie, DR7.',
 
 Cordiali Saluti,
 *DR7*',
