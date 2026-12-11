@@ -321,7 +321,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
                 }}
                 className={stile}
               >
-                {(Object.keys(ETICHETTE_FREQUENZA) as Frequenza[]).map(f => <option key={f} value={f}>{ETICHETTE_FREQUENZA[f]}</option>)}
+                {/* 11/12/2026 (direzione): "Ogni 2 settimane" tolto, si usa "Due volte al mese" (es. il 1 e il 15).
+                    Resta nel codice per i piani gia' creati. */}
+                {(Object.keys(ETICHETTE_FREQUENZA) as Frequenza[]).filter(f => f !== 'bisettimanale' || f === frequenza).map(f => <option key={f} value={f}>{ETICHETTE_FREQUENZA[f]}</option>)}
               </select>
             </div>
             {frequenza === 'due_volte_mese' ? (
