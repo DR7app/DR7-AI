@@ -31,7 +31,9 @@ export const SCALA_MAX = 3
 
 const COLORI = ['#0A8FA3', '#d97706', '#7c3aed', '#16a34a', '#dc2626', '#2563eb']
 
-interface Firmatario { nome: string; posizioni: PosizioneFirma[] }
+// 11/12/2026 (direzione): il timbro DR7 si posiziona come una firma. Ha le sue
+// misure (proporzioni dell'immagine) e un'anteprima; lo stampa TrusteraTab sul PDF.
+interface Firmatario { nome: string; posizioni: PosizioneFirma[]; dim?: { w: number; h: number }; immagine?: string }
 
 interface Props {
     url: string
@@ -58,6 +60,9 @@ export default function PosizionaFirme({ url, firmatari, onSalva, onChiudi }: Pr
     const trascinamento = useRef<{ idx: number; k: number; dx: number; dy: number; pagina: number } | null>(null)
     // Angolo in basso a destra: trascinandolo cambia la grandezza del sigillo.
     const ridimensiona = useRef<{ idx: number; k: number; pagina: number } | null>(null)
+
+    const larg = (i: number) => firmatari[i]?.dim?.w || SIGILLO_LARGHEZZA_PT
+    const alt = (i: number) => firmatari[i]?.dim?.h || SIGILLO_ALTEZZA_PT
 
     const modoAggiungi = aggiungi || (posizioni[attivo]?.length || 0) === 0
     const totaleFirme = posizioni.reduce((n, l) => n + l.length, 0)
@@ -108,21 +113,21 @@ export default function PosizionaFirme({ url, firmatari, onSalva, onChiudi }: Pr
 
     const scalaDi = (pos?: PosizioneFirma) => pos?.scala || 1
 
-    function inPagina(p: Pagina, x: number, y: number, scala = 1): PosizioneFirma {
-        const w = SIGILLO_LARGHEZZA_PT * scala / p.larghezzaPt
-        const h = SIGILLO_ALTEZZA_PT * scala / p.altezzaPt
+    function inPagina(p: Pagina, x: number, y: number, scala = 1, i = attivo): PosizioneFirma {
+        const w = larg(i) * scala / p.larghezzaPt
+        const h = alt(i) * scala / p.altezzaPt
         return { pagina: p.numero, x: limita(x, 1 - w), y: limita(y, 1 - h), ...(scala !== 1 ? { scala } : {}) }
     }
 
     // Grandezza nuova, senza uscire dalla pagina: l'angolo in alto a sinistra resta fermo.
-    function conScala(p: Pagina, pos: PosizioneFirma, scala: number): PosizioneFirma {
-        const massima = Math.min(SCALA_MAX, ((1 - pos.x) * p.larghezzaPt) / SIGILLO_LARGHEZZA_PT, ((1 - pos.y) * p.altezzaPt) / SIGILLO_ALTEZZA_PT)
+    function conScala(p: Pagina, pos: PosizioneFirma, scala: number, i: number): PosizioneFirma {
+        const massima = Math.min(SCALA_MAX, ((1 - pos.x) * p.larghezzaPt) / larg(i), ((1 - pos.y) * p.altezzaPt) / alt(i))
         const s = Math.round(Math.min(Math.max(scala, SCALA_MIN), Math.max(massima, SCALA_MIN)) * 100) / 100
-        return inPagina(p, pos.x, pos.y, s)
+        return inPagina(p, pos.x, pos.y, s, i)
     }
 
     function cambiaScala(idx: number, k: number, p: Pagina, scala: number) {
-        setPosizioni(prev => prev.map((l, i) => i === idx ? l.map((v, j) => j === k ? conScala(p, v, scala) : v) : l))
+        setPosizioni(prev => prev.map((l, i) => i === idx ? l.map((v, j) => j === k ? conScala(p, v, scala, idx) : v) : l))
     }
 
     // Click sul documento in modalita' "aggiungi": nuova firma del firmatario
@@ -130,9 +135,9 @@ export default function PosizionaFirme({ url, firmatari, onSalva, onChiudi }: Pr
     function clickPagina(e: React.PointerEvent<HTMLDivElement>, p: Pagina) {
         if (trascinamento.current || ridimensiona.current || !modoAggiungi) return
         const { fx, fy } = frazione(e, e.currentTarget)
-        const w = SIGILLO_LARGHEZZA_PT / p.larghezzaPt
-        const h = SIGILLO_ALTEZZA_PT / p.altezzaPt
-        const nuova = inPagina(p, fx - w / 2, fy - h / 2)
+        const w = larg(attivo) / p.larghezzaPt
+        const h = alt(attivo) / p.altezzaPt
+        const nuova = inPagina(p, fx - w / 2, fy - h / 2, 1, attivo)
         setPosizioni(prev => prev.map((l, i) => i === attivo ? [...l, nuova] : l))
         setAggiungi(false)
     }
@@ -169,8 +174,8 @@ export default function PosizionaFirme({ url, firmatari, onSalva, onChiudi }: Pr
         const { fx, fy } = frazione(e, paginaEl)
         // La larghezza segue il puntatore; anche l'altezza conta, cosi'
         // trascinare in verticale funziona. Le proporzioni non cambiano.
-        const daX = ((fx - pos.x) * p.larghezzaPt) / SIGILLO_LARGHEZZA_PT
-        const daY = ((fy - pos.y) * p.altezzaPt) / SIGILLO_ALTEZZA_PT
+        const daX = ((fx - pos.x) * p.larghezzaPt) / larg(t.idx)
+        const daY = ((fy - pos.y) * p.altezzaPt) / alt(t.idx)
         cambiaScala(t.idx, t.k, p, Math.max(daX, daY))
     }
 
@@ -184,7 +189,7 @@ export default function PosizionaFirme({ url, firmatari, onSalva, onChiudi }: Pr
         const paginaEl = e.currentTarget.parentElement
         if (!t || t.pagina !== p.numero || !paginaEl) return
         const { fx, fy } = frazione(e, paginaEl)
-        const nuova = inPagina(p, fx - t.dx, fy - t.dy, scalaDi(posizioni[t.idx]?.[t.k]))
+        const nuova = inPagina(p, fx - t.dx, fy - t.dy, scalaDi(posizioni[t.idx]?.[t.k]), t.idx)
         setPosizioni(prev => prev.map((l, i) => i === t.idx ? l.map((v, j) => j === t.k ? nuova : v) : l))
     }
 
@@ -254,16 +259,20 @@ export default function PosizionaFirme({ url, firmatari, onSalva, onChiudi }: Pr
                                         style={{
                                             left: `${pos.x * 100}%`,
                                             top: `${pos.y * 100}%`,
-                                            width: `${(SIGILLO_LARGHEZZA_PT * scalaDi(pos) / p.larghezzaPt) * 100}%`,
-                                            height: `${(SIGILLO_ALTEZZA_PT * scalaDi(pos) / p.altezzaPt) * 100}%`,
+                                            width: `${(larg(i) * scalaDi(pos) / p.larghezzaPt) * 100}%`,
+                                            height: `${(alt(i) * scalaDi(pos) / p.altezzaPt) * 100}%`,
                                             border: `2px solid ${COLORI[i % COLORI.length]}`,
                                             background: `${COLORI[i % COLORI.length]}22`,
                                         }}
                                     >
+                                        {firmatari[i]?.immagine ? (
+                                            <img src={firmatari[i].immagine} alt={firmatari[i].nome} draggable={false} className="absolute inset-0 w-full h-full object-contain pointer-events-none" />
+                                        ) : (<>
                                         <span className="text-[9px] font-bold leading-tight truncate" style={{ color: COLORI[i % COLORI.length] }}>
                                             {firmatari[i]?.nome || `Firmatario ${i + 1}`}
                                         </span>
                                         <span className="text-[8px] leading-tight text-gray-500">Firma DR7 Trust</span>
+                                        </>)}
                                         <button
                                             type="button"
                                             title="Togli firma"
@@ -327,7 +336,7 @@ export default function PosizionaFirme({ url, firmatari, onSalva, onChiudi }: Pr
                                 className={`px-4 py-2 rounded-full border-2 font-bold text-sm text-white hover:opacity-90 ${scelto ? 'ring-2 ring-offset-2 ring-offset-theme-bg-secondary' : ''}`}
                                 style={{ borderColor: colore, background: colore, ['--tw-ring-color' as string]: colore }}
                             >
-                                + Aggiungi firma {f.nome || `Firmatario ${i + 1}`}
+                                {f.immagine ? `+ Aggiungi ${f.nome}` : `+ Aggiungi firma ${f.nome || `Firmatario ${i + 1}`}`}
                                 <span className="ml-1 opacity-80 font-normal">({posizioni[i]?.length || 0})</span>
                             </button>
                         )

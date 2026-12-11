@@ -18,7 +18,7 @@ import {
 } from '../../../utils/meteoConfig'
 import { mareFormSectionsOff } from './mareFormSections'
 import PianoRateBox from './PianoRateBox'
-import { creaPianoRate, type BozzaPianoRate } from '../../../utils/creaPianoRate'
+import { creaPianoRate, chiediNuovaCarta, type BozzaPianoRate } from '../../../utils/creaPianoRate'
 import Paginazione from './Paginazione'
 import { isNexiPayByLink, isCreditWallet, isContanti } from '../../../utils/paymentMethodMatchers'
 import { percentualeContanti, totaleConContanti } from '../../../utils/maggiorazioneContanti'
@@ -785,6 +785,26 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   const editFormSnapshotRef = useRef<Record<string, any> | null>(null)
   // 11/12/2026: piano a rate scelto su una prenotazione NUOVA: si crea dopo l'insert.
   const bozzaRateRef = useRef<BozzaPianoRate | null>(null)
+  // 11/12/2026 (direzione): "Rinvia tokenizzazione" nel menu Gestisci delle
+  // prenotazioni con un piano a rate attivo. booking_id -> id del piano.
+  const [pianiRateAttivi, setPianiRateAttivi] = useState<Record<string, string>>({})
+  const caricaPianiRate = useCallback(async () => {
+    const { data, error } = await supabase.from('booking_rate_piani').select('id, booking_id').eq('stato', 'attivo')
+    if (error) return // migrazione assente: niente voce nel menu
+    const m: Record<string, string> = {}
+    for (const r of (data || []) as { id: string; booking_id: string }[]) if (r.booking_id) m[r.booking_id] = r.id
+    setPianiRateAttivi(m)
+  }, [])
+  useEffect(() => { void caricaPianiRate() }, [caricaPianiRate])
+  const rinviaTokenizzazione = useCallback(async (bookingId: string) => {
+    const pianoId = pianiRateAttivi[bookingId]
+    if (!pianoId) return
+    if (!window.confirm('Mandare al cliente il link per registrare la carta delle rate (verifica a 0 euro, nessun addebito)?')) return
+    const esito = await chiediNuovaCarta(pianoId)
+    if (!esito.ok) toast.error('Link non creato: ' + (esito.errore || ''))
+    else if (esito.inviato) toast.success('Link di verifica carta inviato al cliente su WhatsApp')
+    else toast('Link creato ma WhatsApp non partito: copialo dalla prenotazione (Cambia carta).', { duration: 9000, icon: '!' })
+  }, [pianiRateAttivi])
   // Ogni modulo nuovo = riquadro rate nuovo: senza, il riquadro restava aperto
   // col piano di prima mentre il Salva l'aveva gia' consumato (piano mai creato).
   const [rateBoxSessione, setRateBoxSessione] = useState(0)
@@ -8193,6 +8213,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
           const esito = await creaPianoRate(idPerRate, bozzaRate, numeroDa)
           toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto delle rate inviato in firma' : ''}${esito.linkCartaInviato ? ', link per la carta inviato' : ''}`, { duration: 6000 })
           if (esito.avviso) toast.error(esito.avviso, { duration: 9000 })
+          void caricaPianiRate()
         } catch (e) {
           toast.error('Prenotazione salvata, ma il piano a rate non e\' stato creato: ' + ((e as Error).message || '') + '. Crealo dalla modifica della prenotazione.', { duration: 10000 })
         }
@@ -13055,6 +13076,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                               disabled: !hasContract && generatingContract,
                             },
                             { label: 'Invia Contratto', onClick: () => handleResendContract(booking), visible: hasContract },
+                            { label: 'Rinvia tokenizzazione carta (rate)', onClick: () => { void rinviaTokenizzazione(booking.id) }, visible: !!pianiRateAttivi[booking.id] },
                             { label: generatingInvoice ? 'Generazione...' : 'Genera Fattura', onClick: () => handleGenerateInvoice(booking), disabled: generatingInvoice },
                           ],
                         },
@@ -13360,6 +13382,11 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                                     label: 'Invia Contratto',
                                     onClick: () => handleResendContract(booking),
                                     visible: booking.status !== 'cancelled' && !!booking.contract_url,
+                                  },
+                                  {
+                                    label: 'Rinvia tokenizzazione carta (rate)',
+                                    onClick: () => { void rinviaTokenizzazione(booking.id) },
+                                    visible: booking.status !== 'cancelled' && !!pianiRateAttivi[booking.id],
                                   },
                                   {
                                     label: generatingInvoice ? 'Generazione...' : 'Genera Fattura',
