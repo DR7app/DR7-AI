@@ -89,12 +89,7 @@ INSERT INTO public.system_messages
    target_service_type, recipient_mode, handled_events)
 SELECT 'pro_rata_promemoria',
        'Promemoria Rata (24h prima)',
-       'WhatsApp al cliente il giorno prima di ogni rata del pagamento a rate. Token: {nome}, {numero_rata}, {importo}, {scadenza}, {booking_ref}',
-       E'Gentile *{nome}*,
-
+       'WhatsApp al cliente il giorno prima di ogni rata del pagamento a rate. Token: {customer_name}, {nome}, {numero_rata}, {importo}, {scadenza}, {booking_ref}',
        E'Gentile {customer_name},\n\nle ricordiamo che domani è previsto il pagamento della rata.\n\nLa invitiamo a verificare la disponibilità dell''importo sul conto.\n\nGrazie, DR7.',
-
-Cordiali Saluti,
-*DR7*',
        false, true, false, false, 'all', 'customer', ARRAY['rata_promemoria']::text[]
 WHERE NOT EXISTS (SELECT 1 FROM public.system_messages WHERE message_key = 'pro_rata_promemoria');
