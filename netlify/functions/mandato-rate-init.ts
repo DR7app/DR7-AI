@@ -113,6 +113,19 @@ export const handler: Handler = async (event) => {
     const dataContratto = dataIt(contr?.[0]?.created_at || piano.created_at)
     const oggi = dataIt(new Date().toISOString())
 
+    // 11/12/2026: rate a gruppi (es. 5 da 500 e poi 4 da 280). Un importo solo
+    // (con l'ultima rata di resto) resta scritto come prima.
+    const importoRataContratto = (importi: number[], rataCents: number): string => {
+      const blocchi: { n: number; c: number }[] = []
+      for (const c of importi) {
+        const u = blocchi[blocchi.length - 1]
+        if (u && u.c === c) u.n++
+        else blocchi.push({ n: 1, c })
+      }
+      if (blocchi.length <= 1 || (blocchi.length === 2 && blocchi[1].n === 1)) return euro(rataCents)
+      if (blocchi.length === 2) return blocchi.map(x => `${x.n} x ${euro(x.c)}`).join(' + ')
+      return 'Variabile, vedi piano rate'
+    }
     const totaleCents = rate.reduce((s: number, r: any) => s + r.importo_cents, 0)
     const dati: DatiMandatoPdf = {
       riferimento: piano.riferimento_mandato,
@@ -125,7 +138,7 @@ export const handler: Handler = async (event) => {
       cadenza: CADENZA[piano.frequenza as Frequenza] || piano.frequenza,
       giorni: giorniAddebito(piano.frequenza, piano.giorno, piano.giorno2),
       nRate: String(rate.length),
-      importoRata: euro(piano.rata_cents),
+      importoRata: importoRataContratto(rate.map((r: any) => r.importo_cents), piano.rata_cents),
       primaRata: dataIt(rate[0].scadenza),
       ultimaRata: dataIt(rate[rate.length - 1].scadenza),
       totale: euro(totaleCents),

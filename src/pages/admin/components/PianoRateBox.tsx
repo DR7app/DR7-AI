@@ -6,7 +6,7 @@ import EuropeanDateInput from '../../../components/EuropeanDateInput'
 import { listCardsFromMetadata } from '../../../utils/nexiCards'
 import {
   CONFIG_RATE_DEFAULT, ETICHETTE_FREQUENZA, GIORNI_SETTIMANA, RATE_CONFIG_KEY,
-  calcolaPianoRate, normalizzaConfigRate, oggiRoma, type ConfigRate, type Frequenza,
+  calcolaPianoAGruppi, normalizzaConfigRate, oggiRoma, type ConfigRate, type Frequenza,
 } from '../../../utils/pianoRate'
 import { creaPianoRate, inviaContrattoRate, type BozzaPianoRate } from '../../../utils/creaPianoRate'
 import CambiaCartaRate from './CambiaCartaRate'
@@ -86,7 +86,12 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   // 11/12/2026 (direzione): il riquadro e' gia' aperto, senza cliccare "Imposta rate".
   const [aperto, setAperto] = useState(true)
   const [acconto, setAcconto] = useState(() => String(pagatoEur || 0))
-  const [importoRata, setImportoRata] = useState('')
+  // 11/12/2026 (direzione): rate a gruppi col "+", es. 5 da 500 e poi 4 da 280.
+  // Il primo gruppo e' l'"Importo di ogni rata" di prima. Numero vuoto sull'ultimo = fino al resto.
+  const [gruppi, setGruppi] = useState<{ n: string; importo: string }[]>([{ n: '', importo: '' }])
+  const importoRata = gruppi[0]?.importo || ''
+  // Scadenze cambiate a mano, per posizione nel calendario (0 = prima rata).
+  const [dateMano, setDateMano] = useState<Record<number, string>>({})
   const [frequenza, setFrequenza] = useState<Frequenza>('mensile')
   const [giorno, setGiorno] = useState(new Date().getDate())
   const [giorno2, setGiorno2] = useState(15)
@@ -149,10 +154,18 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   }, [customerId])
 
   const restoCents = Math.max(0, Math.round(totaleEur * 100) - Math.round(pagatoEur * 100))
-  const anteprima = useMemo(
-    () => calcolaPianoRate({ restoCents, rataCents: centesimi(importoRata), frequenza, giorno, giorno2, inizio }),
-    [restoCents, importoRata, frequenza, giorno, giorno2, inizio],
-  )
+  const anteprima = useMemo(() => {
+    const base = calcolaPianoAGruppi({
+      gruppi: gruppi.map(g => ({ n: Math.round(Number(g.n)) || null, importoCents: centesimi(g.importo) })),
+      restoCents, frequenza, giorno, giorno2, inizio,
+    })
+    // Scadenze a mano, poi in ordine di data e rinumerate.
+    return base
+      .map((r, i) => ({ ...r, posizione: i, scadenza: dateMano[i] || r.scadenza }))
+      .sort((a, b) => a.scadenza.localeCompare(b.scadenza) || a.posizione - b.posizione)
+      .map((r, i) => ({ ...r, numero: i + 1 }))
+  }, [restoCents, gruppi, frequenza, giorno, giorno2, inizio, dateMano])
+  const totalePianoCents = anteprima.reduce((t, r) => t + r.importo_cents, 0)
 
   const bozza = useMemo<BozzaPianoRate | null>(() => {
     if (!aperto || !anteprima.length || anteprima.length > config.max_rate) return null
@@ -164,7 +177,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
       contractId: carta && carta !== NUOVA_CARTA ? carta : null,
       cartaEtichetta: carte.find(c => c.contractId === carta)?.etichetta || null,
       nuovaCarta: carta === NUOVA_CARTA,
-      rate: anteprima,
+      rate: anteprima.map(({ numero, scadenza, importo_cents }) => ({ numero, scadenza, importo_cents })),
     }
   }, [aperto, anteprima, config.max_rate, importoRata, frequenza, giorno, giorno2, carta, carte])
 
@@ -183,7 +196,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   async function creaPiano() {
     if (!bookingId) return
     if (restoCents <= 0) return toast.error('Niente da rateizzare: Importo Pagato copre gia\' il Totale')
-    if (!anteprima.length) return toast.error('Inserisci l\'importo della rata')
+    if (!anteprima.length) return toast.error('Inserisci numero e importo delle rate')
     if (anteprima.length > config.max_rate) return toast.error(`Troppe rate (${anteprima.length}): il massimo in Centralina Pro e' ${config.max_rate}`)
     if (!bozza) return
     const testo = `Creare ${anteprima.length} rate per ${euro(restoCents)}?\n\n`
@@ -340,9 +353,33 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             </p>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-theme-text-secondary mb-1">Importo di ogni rata (€)</label>
-              <MoneyInput value={importoRata} onChange={setImportoRata} className={stile} />
+            <div className="sm:col-span-2 space-y-2">
+              {gruppi.map((g, i) => (
+                <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
+                  <div>
+                    <label className="block text-xs text-theme-text-secondary mb-1">{i === 0 ? 'Numero di rate' : `Poi, numero di rate`}</label>
+                    <input
+                      type="text" inputMode="numeric" value={g.n}
+                      placeholder={i === gruppi.length - 1 ? 'fino al resto' : ''}
+                      onChange={e => { const v = e.target.value.replace(/\D/g, ''); setGruppi(prev => prev.map((x, k) => k === i ? { ...x, n: v } : x)); setDateMano({}) }}
+                      className={stile}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-theme-text-secondary mb-1">Importo di ogni rata (€)</label>
+                    <MoneyInput value={g.importo} onChange={v => { setGruppi(prev => prev.map((x, k) => k === i ? { ...x, importo: v } : x)); setDateMano({}) }} className={stile} />
+                  </div>
+                  {gruppi.length > 1 ? (
+                    <button type="button" title="Togli" onClick={() => { setGruppi(prev => prev.filter((_, k) => k !== i)); setDateMano({}) }}
+                      className="px-2.5 py-2 rounded-lg text-xs border border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover">−</button>
+                  ) : <span />}
+                </div>
+              ))}
+              <button type="button" onClick={() => { setGruppi(prev => [...prev, { n: '', importo: '' }]); setDateMano({}) }}
+                className="px-3 py-1.5 rounded-lg text-xs border border-theme-border text-theme-text-primary hover:bg-theme-bg-hover">
+                + Aggiungi rate con un altro importo
+              </button>
+              <p className="text-xs text-theme-text-muted">Es. 5 rate da 500 e poi 4 da 280. Numero vuoto sull'ultima riga = rate fino a coprire il resto.</p>
             </div>
             <div>
               <label className="block text-xs text-theme-text-secondary mb-1">Frequenza</label>
@@ -404,11 +441,23 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
           {anteprima.length > 0 && (
             <div className="text-xs text-theme-text-muted bg-theme-bg-tertiary rounded-lg p-2 max-h-40 overflow-y-auto">
               {anteprima.map(r => (
-                <div key={r.numero} className="flex justify-between py-0.5">
-                  <span>Rata {r.numero} — {dataIt(r.scadenza)}</span>
+                <div key={r.posizione} className="flex items-center justify-between gap-2 py-0.5">
+                  <span className="flex items-center gap-2">
+                    Rata {r.numero} —
+                    <span className="w-32"><EuropeanDateInput value={r.scadenza} onChange={v => setDateMano(prev => ({ ...prev, [r.posizione]: v }))} className={stile} /></span>
+                  </span>
                   <span className="text-theme-text-primary tabular-nums">{euro(r.importo_cents)}</span>
                 </div>
               ))}
+              <div className="flex justify-between pt-1 border-t border-theme-border mt-1">
+                <span>Totale rate</span>
+                <span className="text-theme-text-primary tabular-nums">{euro(totalePianoCents)}</span>
+              </div>
+              {totalePianoCents !== restoCents && (
+                <p className="text-amber-600 dark:text-amber-400 pt-1">
+                  Le rate fanno {euro(totalePianoCents)}, da rateizzare {euro(restoCents)}: differenza {euro(Math.abs(totalePianoCents - restoCents))}.
+                </p>
+              )}
               {anteprima.length > config.max_rate && (
                 <p className="text-red-600 dark:text-red-400 pt-1">Oltre il massimo di {config.max_rate} rate (Centralina Pro).</p>
               )}
@@ -419,7 +468,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             <p className="text-xs text-theme-text-muted">
               {bozza
                 ? `${bozza.rate.length} rate: si creano al Salva della prenotazione e parte in firma l'Autorizzazione all'addebito automatico, insieme al contratto di noleggio.`
-                : restoCents <= 0 ? 'Nessuna rata verra\' creata: niente da rateizzare.' : 'Inserisci l\'importo della rata per vedere il piano.'}
+                : restoCents <= 0 ? 'Nessuna rata verra\' creata: niente da rateizzare.' : 'Inserisci numero e importo delle rate per vedere il piano.'}
             </p>
           ) : (
             <div className="flex justify-end gap-2">

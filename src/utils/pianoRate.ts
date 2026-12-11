@@ -103,6 +103,19 @@ export function calcolaPianoRate(p: {
   if (!(resto > 0) || !(rata > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(p.inizio)) return []
   const n = Math.ceil(resto / rata)
   if (n > 500) return []
+  const date = dateRate({ ...p, n })
+
+  return date.map((scadenza, i) => ({
+    numero: i + 1,
+    scadenza,
+    importo_cents: i < n - 1 ? rata : resto - rata * (n - 1),
+  }))
+}
+
+/** Le prime `n` date del calendario (stesse regole di calcolaPianoRate). */
+export function dateRate(p: { n: number; frequenza: Frequenza; giorno: number; giorno2?: number; inizio: string }): string[] {
+  const n = Math.round(p.n)
+  if (!(n > 0) || n > 500 || !/^\d{4}-\d{2}-\d{2}$/.test(p.inizio)) return []
   const [y0, m0, d0] = p.inizio.split('-').map(Number)
   const date: string[] = []
 
@@ -145,12 +158,45 @@ export function calcolaPianoRate(p: {
       t.setUTCDate(t.getUTCDate() + passo)
     }
   }
+  return date
+}
 
-  return date.map((scadenza, i) => ({
-    numero: i + 1,
-    scadenza,
-    importo_cents: i < n - 1 ? rata : resto - rata * (n - 1),
-  }))
+export interface GruppoRate {
+  /** Quante rate; vuoto/0 sull'ULTIMO gruppo = "fino al resto" (l'ultima prende quel che manca). */
+  n: number | null
+  importoCents: number
+}
+
+/**
+ * 11/12/2026 (direzione): rate a gruppi, es. 5 rate da 500 e poi 4 da 280.
+ * I gruppi si susseguono sullo stesso calendario. Se l'ultimo gruppo non ha
+ * il numero, copre quel che resta di `restoCents` (l'ultima rata prende il
+ * resto). Il totale dei gruppi espliciti puo' differire da restoCents: lo
+ * segnala la schermata, non si blocca.
+ */
+export function calcolaPianoAGruppi(p: {
+  gruppi: GruppoRate[]
+  restoCents: number
+  frequenza: Frequenza
+  giorno: number
+  giorno2?: number
+  inizio: string
+}): RataCalcolata[] {
+  const importi: number[] = []
+  p.gruppi.forEach((g, i) => {
+    const imp = Math.round(g.importoCents)
+    if (!(imp > 0)) return
+    const ultimo = i === p.gruppi.length - 1
+    if (g.n && g.n > 0) {
+      for (let k = 0; k < Math.round(g.n) && importi.length <= 500; k++) importi.push(imp)
+    } else if (ultimo) {
+      let resta = Math.round(p.restoCents) - importi.reduce((s, x) => s + x, 0)
+      while (resta > 0 && importi.length <= 500) { importi.push(Math.min(imp, resta)); resta -= imp }
+    }
+  })
+  if (!importi.length || importi.length > 500) return []
+  const date = dateRate({ n: importi.length, frequenza: p.frequenza, giorno: p.giorno, giorno2: p.giorno2, inizio: p.inizio })
+  return date.map((scadenza, i) => ({ numero: i + 1, scadenza, importo_cents: importi[i] }))
 }
 
 /** Giorno dopo (YYYY-MM-DD). */

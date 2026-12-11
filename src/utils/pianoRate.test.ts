@@ -72,3 +72,22 @@ describe('config e date', () => {
     expect(oggiRoma(new Date('2026-12-10T23:30:00Z'))).toBe('2026-12-11')
   })
 })
+
+import { calcolaPianoAGruppi } from './pianoRate'
+describe('calcolaPianoAGruppi', () => {
+  it('5 da 500 poi 4 da 280, mensile', () => {
+    const r = calcolaPianoAGruppi({ gruppi: [{ n: 5, importoCents: 50000 }, { n: 4, importoCents: 28000 }], restoCents: 362000, frequenza: 'mensile', giorno: 1, inizio: '2027-01-01' })
+    expect(r).toHaveLength(9)
+    expect(r.slice(0, 5).every(x => x.importo_cents === 50000)).toBe(true)
+    expect(r.slice(5).every(x => x.importo_cents === 28000)).toBe(true)
+    expect(r[5].scadenza).toBe('2027-06-01')
+  })
+  it('ultimo gruppo senza numero copre il resto', () => {
+    const r = calcolaPianoAGruppi({ gruppi: [{ n: 2, importoCents: 50000 }, { n: null, importoCents: 30000 }], restoCents: 170000, frequenza: 'mensile', giorno: 1, inizio: '2027-01-01' })
+    expect(r.map(x => x.importo_cents)).toEqual([50000, 50000, 30000, 30000, 10000])
+  })
+  it('un solo gruppo senza numero = come calcolaPianoRate', () => {
+    const a = calcolaPianoAGruppi({ gruppi: [{ n: null, importoCents: 30000 }], restoCents: 100000, frequenza: 'settimanale', giorno: 1, inizio: '2027-01-01' })
+    expect(a.map(x => x.importo_cents)).toEqual([30000, 30000, 30000, 10000])
+  })
+})
