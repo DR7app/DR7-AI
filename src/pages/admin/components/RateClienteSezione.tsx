@@ -64,47 +64,70 @@ export default function RateClienteSezione({ customerId }: { customerId: string 
 
   if (!dati || !dati.piani.length) return null
 
+  // 11/12/2026 (direzione): UNA pratica per cliente. I piani con lo stesso
+  // numero si mostrano insieme: una carta, un solo "Cambia carta".
+  const pratiche = new Map<number, PianoScheda[]>()
+  for (const p of dati.piani) pratiche.set(p.numero_pratica, [...(pratiche.get(p.numero_pratica) || []), p])
+
   return (
     <div className="bg-theme-bg-tertiary rounded-lg p-4">
       <h4 className="text-sm font-semibold text-theme-text-secondary mb-3 border-b border-theme-border pb-2">
-        Pagamento a rate — {dati.piani.length}
+        Pagamento a rate
       </h4>
-      <div className="space-y-2">
-        {dati.piani.map(p => {
-          const rate = dati.rate.filter(r => r.piano_id === p.id && r.stato !== 'annullata')
-          const pagate = rate.filter(r => r.stato === 'pagata')
-          const daPagare = rate.filter(r => r.stato !== 'pagata')
-          const prossima = daPagare[0]
-          const b = dati.pren[p.booking_id]
+      <div className="space-y-3">
+        {[...pratiche.entries()].map(([numero, piani]) => {
+          const attivi = piani.filter(p => p.stato === 'attivo')
+          const riferimento = piani[0].riferimento_mandato
+          const cartaPiano = attivi[0] || piani[0]
+          const rateDaPagare = dati.rate.filter(r => attivi.some(p => p.id === r.piano_id) && r.stato === 'da_pagare')
           return (
-            <div key={p.id} className="bg-theme-bg-secondary border border-theme-border rounded-lg p-3 space-y-1.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-sm font-medium text-theme-text-primary">
-                  Pratica n. {p.numero_pratica} · {p.riferimento_mandato}
-                </span>
-                <span className={`text-xs ${p.stato === 'attivo' ? 'text-theme-text-secondary' : 'text-theme-text-muted'}`}>
-                  {p.stato === 'attivo' ? (daPagare.length ? 'In corso' : 'Saldato') : 'Annullato'}
-                </span>
+            <div key={numero} className="bg-theme-bg-secondary border border-theme-border rounded-lg p-3 space-y-3">
+              <div className="space-y-1">
+                <div className="text-sm font-medium text-theme-text-primary">Pratica n. {numero} · {riferimento}</div>
+                <div className="text-xs text-theme-text-muted">
+                  Carta: <span className="text-theme-text-primary">{cartaPiano.carta_etichetta || (cartaPiano.contract_id ? 'carta salvata' : 'quella del primo pagamento con link')}</span>
+                </div>
+                {attivi.length > 0 && rateDaPagare.length > 0 && (
+                  <CambiaCartaRate
+                    pianoId={attivi[0].id}
+                    pianiPratica={attivi.map(p => p.id)}
+                    customerId={customerId || null}
+                    cartaAttuale={cartaPiano.contract_id}
+                    onCambiata={() => { void carica() }}
+                  />
+                )}
               </div>
-              <div className="text-xs text-theme-text-muted">
-                {[b?.vehicle_name, b?.vehicle_plate].filter(Boolean).join(' · ') || 'Prenotazione'} · rif. {p.booking_id.slice(0, 8).toUpperCase()}
-              </div>
-              <div className="text-xs text-theme-text-muted">
-                Rate pagate <span className="text-theme-text-primary">{pagate.length} su {rate.length}</span>
-                {' · '}pagato <span className="text-theme-text-primary">{euro(pagate.reduce((s, r) => s + r.importo_cents, 0))}</span>
-                {' · '}da pagare <span className="text-theme-text-primary">{euro(daPagare.reduce((s, r) => s + r.importo_cents, 0))}</span>
-                {prossima && <>{' · '}prossima {dataIt(prossima.scadenza)} ({euro(prossima.importo_cents)})</>}
-              </div>
-              <div className="text-xs text-theme-text-muted">
-                Carta: <span className="text-theme-text-primary">{p.carta_etichetta || (p.contract_id ? 'carta salvata' : 'quella del primo pagamento con link')}</span>
-                {' · '}Contratto: {p.firma_errore
-                  ? <span className="text-red-600 dark:text-red-400">non partito</span>
-                  : p.firma_inviata_at ? `in firma dal ${dataIt(p.firma_inviata_at)}` : 'non inviato'}
-                {p.documento_url && <>{' · '}<a href={p.documento_url} target="_blank" rel="noopener noreferrer" className="text-dr7-gold hover:underline">apri PDF</a></>}
-              </div>
-              {p.stato === 'attivo' && daPagare.some(r => r.stato === 'da_pagare') && (
-                <CambiaCartaRate pianoId={p.id} customerId={customerId || null} cartaAttuale={p.contract_id} onCambiata={() => { void carica() }} />
-              )}
+              {piani.map(p => {
+                const rate = dati.rate.filter(r => r.piano_id === p.id && r.stato !== 'annullata')
+                const pagate = rate.filter(r => r.stato === 'pagata')
+                const daPagare = rate.filter(r => r.stato !== 'pagata')
+                const prossima = daPagare[0]
+                const b = dati.pren[p.booking_id]
+                return (
+                  <div key={p.id} className="border-t border-theme-border pt-2 space-y-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                      <span className="text-theme-text-primary font-medium">
+                        {[b?.vehicle_name, b?.vehicle_plate].filter(Boolean).join(' · ') || 'Prenotazione'} · rif. {p.booking_id.slice(0, 8).toUpperCase()}
+                      </span>
+                      <span className="text-theme-text-muted">
+                        {p.stato === 'attivo' ? (daPagare.length ? 'In corso' : 'Saldato') : 'Annullato'}
+                      </span>
+                    </div>
+                    <div className="text-xs text-theme-text-muted">
+                      Rate pagate <span className="text-theme-text-primary">{pagate.length} su {rate.length}</span>
+                      {' · '}pagato <span className="text-theme-text-primary">{euro(pagate.reduce((s, r) => s + r.importo_cents, 0))}</span>
+                      {' · '}da pagare <span className="text-theme-text-primary">{euro(daPagare.reduce((s, r) => s + r.importo_cents, 0))}</span>
+                      {prossima && <>{' · '}prossima {dataIt(prossima.scadenza)} ({euro(prossima.importo_cents)})</>}
+                    </div>
+                    <div className="text-xs text-theme-text-muted">
+                      Contratto: {p.firma_errore
+                        ? <span className="text-red-600 dark:text-red-400">non partito</span>
+                        : p.firma_inviata_at ? `in firma dal ${dataIt(p.firma_inviata_at)}` : 'non inviato'}
+                      {p.documento_url && <>{' · '}<a href={p.documento_url} target="_blank" rel="noopener noreferrer" className="text-dr7-gold hover:underline">apri PDF</a></>}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )
         })}

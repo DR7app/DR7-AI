@@ -18,8 +18,10 @@ import { listCardsFromMetadata } from '../../../utils/nexiCards'
 
 const NUOVA = '__nuova__'
 
-export default function CambiaCartaRate({ pianoId, customerId, cartaAttuale, onCambiata }: {
+export default function CambiaCartaRate({ pianoId, pianiPratica, customerId, cartaAttuale, onCambiata }: {
   pianoId: string
+  /** Tutti i piani della pratica del cliente: il link in attesa puo' essere partito da uno qualsiasi. */
+  pianiPratica?: string[]
   customerId: string | null
   cartaAttuale: string | null
   onCambiata?: () => void
@@ -30,16 +32,18 @@ export default function CambiaCartaRate({ pianoId, customerId, cartaAttuale, onC
   const [invio, setInvio] = useState(false)
   const [inAttesa, setInAttesa] = useState<{ link: string; at: string } | null>(null)
 
+  // Stringa, non array: un array nuovo a ogni render rifarebbe la lettura all'infinito.
+  const chiavePiani = (pianiPratica?.length ? pianiPratica : [pianoId]).join(',')
   const caricaAttesa = useCallback(async () => {
     const { data } = await supabase.from('nexi_transactions')
       .select('payment_link, created_at')
       .eq('status', 'pending')
       .filter('metadata->>payment_purpose', 'eq', 'cambio_carta_rate')
-      .filter('metadata->>piano_id', 'eq', pianoId)
+      .filter('metadata->>piano_id', 'in', `(${chiavePiani})`)
       .order('created_at', { ascending: false }).limit(1)
     const r = data?.[0]
     setInAttesa(r ? { link: r.payment_link, at: r.created_at } : null)
-  }, [pianoId])
+  }, [chiavePiani])
 
   useEffect(() => { void caricaAttesa() }, [caricaAttesa])
 
@@ -61,7 +65,7 @@ export default function CambiaCartaRate({ pianoId, customerId, cartaAttuale, onC
     const nuova = scelta === NUOVA
     const testo = nuova
       ? 'Mandare al cliente il link per registrare una nuova carta (verifica a 0 euro, nessun addebito)?\n\nFinche\' il cliente non la registra, le rate restano sulla carta attuale.'
-      : 'Usare questa carta per tutte le rate non ancora pagate? Le rate gia\' pagate non cambiano.'
+      : 'Usare questa carta per tutte le rate non ancora pagate della pratica del cliente? Le rate gia\' pagate non cambiano.'
     if (!window.confirm(testo)) return
     setInvio(true)
     try {

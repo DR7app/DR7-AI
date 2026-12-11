@@ -120,14 +120,30 @@ export async function collegaCartaAlleRate(supabase: any, bookingId: string, con
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function applicaCartaAlPiano(supabase: any, pianoId: string, contractId: string, etichetta: string | null): Promise<void> {
+  const piani = await pianiDellaPratica(supabase, pianoId)
   const { error: eR } = await supabase.from('booking_rate')
     .update({ contract_id: contractId })
-    .eq('piano_id', pianoId).eq('stato', 'da_pagare')
+    .in('piano_id', piani).eq('stato', 'da_pagare')
   if (eR) throw new Error('Rate non aggiornate: ' + eR.message)
   const { error: eP } = await supabase.from('booking_rate_piani')
     .update({ contract_id: contractId, carta_etichetta: etichetta })
-    .eq('id', pianoId)
+    .in('id', piani)
   if (eP) throw new Error('Piano non aggiornato: ' + eP.message)
+}
+
+/**
+ * 11/12/2026 (direzione): una pratica per cliente, quindi la carta cambia su
+ * TUTTI i piani attivi dello stesso cliente. Senza cliente sul piano (o prima
+ * della migrazione 20261214) resta il solo piano indicato.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function pianiDellaPratica(supabase: any, pianoId: string): Promise<string[]> {
+  const { data: p, error } = await supabase.from('booking_rate_piani').select('customer_id').eq('id', pianoId).maybeSingle()
+  if (error || !p?.customer_id) return [pianoId]
+  const { data: tutti } = await supabase.from('booking_rate_piani').select('id')
+    .eq('customer_id', p.customer_id).eq('stato', 'attivo')
+  const ids = (tutti || []).map((x: { id: string }) => x.id)
+  return ids.includes(pianoId) ? ids : [pianoId, ...ids]
 }
 
 /**

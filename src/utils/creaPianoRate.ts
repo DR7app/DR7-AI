@@ -44,7 +44,26 @@ export async function creaPianoRate(bookingId: string, bozza: BozzaPianoRate, nu
   let pianoId: string | null = null
   let pratica: number | null = null
   let avviso: string | null = null
+
+  // 11/12/2026 (direzione): UNA pratica per cliente. Il cliente e' quello della
+  // prenotazione (mai per nome o email): se ha gia' una pratica, il piano nuovo
+  // prende lo stesso numero; se no il database da' il prossimo.
+  const { data: pren } = await supabase.from('bookings').select('booking_details').eq('id', bookingId).maybeSingle()
+  const bd = (pren?.booking_details || {}) as Record<string, any>
+  const idCliente = String(bd.customer?.customerId || bd.customer?.id || bd.customer_id || '')
+  const customerId = /^[0-9a-f-]{36}$/i.test(idCliente) ? idCliente : null
+  let numeroEsistente: number | null = null
+  let colonnaCliente = true
+  if (customerId) {
+    const { data: gia, error: eGia } = await supabase.from('booking_rate_piani')
+      .select('numero_pratica').eq('customer_id', customerId).order('numero_pratica').limit(1)
+    if (eGia) colonnaCliente = false // migrazione 20261214 non ancora eseguita
+    else if (gia?.[0]) numeroEsistente = Number(gia[0].numero_pratica)
+  }
+
   const { data: piano, error: ePiano } = await supabase.from('booking_rate_piani').insert({
+    ...(colonnaCliente && customerId ? { customer_id: customerId } : {}),
+    ...(numeroEsistente ? { numero_pratica: numeroEsistente } : {}),
     booking_id: bookingId,
     frequenza: bozza.frequenza,
     giorno: bozza.giorno,
