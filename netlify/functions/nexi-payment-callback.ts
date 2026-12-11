@@ -1,7 +1,7 @@
 import { getCorsOrigin } from './cors-headers'
 import { Handler } from '@netlify/functions';
 import { scopoPagamento } from './utils/scopoPagamento';
-import { registraRataPagata, collegaCartaAlleRate, applicaCartaAlPiano } from './utils/rate';
+import { registraRataPagata, collegaCartaAlleRate, applicaCartaAlPiano, avvisaCartaAggiornata } from './utils/rate';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { detectCardType, logCardAttempt, voidNexiTransaction, cancelBooking, notifyPrepaidBlocked } from './prepaid-card-guard';
@@ -528,6 +528,7 @@ const handler: Handler = async (event) => {
                         }
                     }
                     await applicaCartaAlPiano(supabase, pianoIdCb, contractId, etichetta);
+                    await avvisaCartaAggiornata(supabase, pianoIdCb, etichetta);
                     console.log(`[nexi-payment-callback] Piano ${pianoIdCb}: nuova carta ${contractId} (${etichetta || 'senza numero'})`);
                 } catch (e) {
                     console.error('[nexi-payment-callback] Cambio carta rate non applicato:', e);

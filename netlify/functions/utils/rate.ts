@@ -129,3 +129,39 @@ export async function applicaCartaAlPiano(supabase: any, pianoId: string, contra
     .eq('id', pianoId)
   if (eP) throw new Error('Piano non aggiornato: ' + eP.message)
 }
+
+/**
+ * 11/12/2026 (direzione): carta delle rate cambiata = WhatsApp al cliente
+ * "carta cambiata con successo" (messaggio Pro rata_carta_aggiornata,
+ * modificabile in Messaggi di Sistema Pro). Telefono dalla prenotazione del
+ * piano. Non blocca mai: un WhatsApp non partito non annulla il cambio.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function avvisaCartaAggiornata(supabase: any, pianoId: string, etichetta: string | null): Promise<void> {
+  try {
+    const { data: piano } = await supabase.from('booking_rate_piani').select('booking_id, riferimento_mandato').eq('id', pianoId).maybeSingle()
+    if (!piano) return
+    const { data: b } = await supabase.from('bookings').select('id, customer_name, customer_phone, service_type, booking_details').eq('id', piano.booking_id).maybeSingle()
+    const telefono = b?.customer_phone || b?.booking_details?.customer?.phone
+    if (!b || !telefono) return
+    const nome = b.customer_name || b.booking_details?.customer?.fullName || 'Cliente'
+    const base = process.env.URL || 'https://platform.dr7ai.com'
+    await fetch(`${base}/.netlify/functions/send-whatsapp-notification`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customPhone: telefono,
+        booking: { id: b.id, service_type: b.service_type || 'car_rental' },
+        templateKey: 'rata_carta_aggiornata',
+        templateVars: {
+          '{customer_name}': nome,
+          '{nome}': String(nome).split(' ')[0] || 'Cliente',
+          '{carta}': etichetta || '',
+          '{riferimento}': piano.riferimento_mandato,
+        },
+      }),
+    })
+  } catch (e) {
+    console.warn('[rate] WhatsApp carta aggiornata non inviato:', e)
+  }
+}

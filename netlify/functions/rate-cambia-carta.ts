@@ -5,7 +5,7 @@ import { corsHeaders } from './cors-headers'
 import { requireAuth } from './require-auth'
 import { adminBaseUrl, successUrl, cancelUrl } from './utils/paymentReturnUrls'
 import { funzioneFerma } from './utils/systemControl'
-import { applicaCartaAlPiano } from './utils/rate'
+import { applicaCartaAlPiano, avvisaCartaAggiornata } from './utils/rate'
 
 const supabase = createClient(process.env.VITE_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 const NEXI_API_KEY = process.env.NEXI_API_KEY!
@@ -53,6 +53,7 @@ export const handler: Handler = async (event) => {
       const contractId = String(body.contractId || '').trim()
       if (!contractId) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Carta mancante' }) }
       await applicaCartaAlPiano(supabase, pianoId, contractId, body.etichetta || null)
+      await avvisaCartaAggiornata(supabase, pianoId, body.etichetta || null)
       return { statusCode: 200, headers, body: JSON.stringify({ success: true }) }
     }
 
