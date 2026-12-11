@@ -17,7 +17,7 @@
  */
 import fs from 'fs'
 import path from 'path'
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 
 export interface RataPdf { numero: number; data: string; importo: string }
@@ -81,12 +81,24 @@ function scriviDestra(pg: PDFPage, font: PDFFont, testo: string, xFine: number, 
   pg.drawText(testo, { x: xFine - w, y: Y(top), size, font, color: INCHIOSTRO })
 }
 
-function sigilloCreditore(pg: PDFPage, f: { n: PDFFont; b: PDFFont }, x: number, top: number, firma: { nome: string; data: string }) {
-  const w = 92, h = 28
+function sigilloCreditore(pg: PDFPage, f: { n: PDFFont; b: PDFFont; timbro?: PDFImage | null }, x0: number, top: number, firma: { nome: string; data: string }) {
+  // 11/12/2026 (direzione): timbro DR7 (logo, sede, P.IVA) accanto alla firma del creditore.
+  const conTimbro = !!f.timbro
+  let x = x0
+  const w = conTimbro ? 120 : 92, h = 28
+  // Piu' largo col timbro: si allarga verso sinistra, il bordo destro resta dentro il riquadro del modello.
+  if (conTimbro) x -= 28
   pg.drawRectangle({ x, y: Y(top + h), width: w, height: h, borderColor: rgb(0.8, 0.8, 0.8), borderWidth: 0.6, color: rgb(1, 1, 1) })
-  pg.drawText('DR7 S.p.A.', { x: x + 4, y: Y(top + 8), size: 5.6, font: f.b, color: ORO })
-  pg.drawText(firma.nome, { x: x + 4, y: Y(top + 16), size: 6.2, font: f.b, color: INCHIOSTRO })
-  pg.drawText(`Per il Creditore · ${firma.data}`, { x: x + 4, y: Y(top + 23.5), size: 4.6, font: f.n, color: GRIGIO })
+  let tx = x + 4
+  if (f.timbro) {
+    const ih = h - 4
+    const iw = ih * (f.timbro.width / f.timbro.height)
+    pg.drawImage(f.timbro, { x: x + 2, y: Y(top + 2 + ih), width: iw, height: ih })
+    tx = x + 4 + iw + 2
+  }
+  pg.drawText('DR7 S.p.A.', { x: tx, y: Y(top + 8), size: 5.6, font: f.b, color: ORO })
+  pg.drawText(firma.nome, { x: tx, y: Y(top + 16), size: 6.2, font: f.b, color: INCHIOSTRO })
+  pg.drawText(`Per il Creditore · ${firma.data}`, { x: tx, y: Y(top + 23.5), size: 4.6, font: f.n, color: GRIGIO })
 }
 
 /** Le quattro colonne del piano: x della colonna "N." */
@@ -100,7 +112,10 @@ export async function creaMandatoRatePdf(d: DatiMandatoPdf): Promise<{ bytes: Ui
   doc.registerFontkit(fontkit)
   const n = await doc.embedFont(caricaAsset('Inter-Regular.ttf'), { subset: true })
   const b = await doc.embedFont(caricaAsset('Inter-SemiBold.ttf'), { subset: true })
-  const f = { n, b }
+  // Timbro DR7: se il file manca, il sigillo resta quello di solo testo.
+  let timbro: PDFImage | null = null
+  try { timbro = await doc.embedPng(caricaAsset('timbro-dr7.png')) } catch { timbro = null }
+  const f = { n, b, timbro }
 
   // Pagine del piano che servono: 3 sempre, 4 e 5 solo se servono.
   const pagineRate = Math.max(1, Math.ceil(d.rate.length / RATE_PER_PAGINA))
