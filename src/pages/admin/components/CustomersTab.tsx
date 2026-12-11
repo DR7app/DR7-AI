@@ -22,7 +22,6 @@ import lazyWithRetry from '../../../utils/lazyWithRetry'
 import { Suspense } from 'react'
 // 07/12/2026: prevendite nella scheda cliente; caricata solo quando si apre la scheda.
 const PrevenditeClienteSezione = lazyWithRetry(() => import('./PrevenditeClienteSezione'))
-const RateClienteSezione = lazyWithRetry(() => import('./RateClienteSezione'))
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { useClientStatus } from '../../../contexts/ClientStatusContext'
 import { useSingleFlight } from '../../../hooks/useSingleFlight'
@@ -2553,11 +2552,6 @@ export default function CustomersTab() {
                   </div>
                 )
               })()}
-
-              {/* Pagamento a rate del cliente (11/12/2026): piani, rate, Cambia carta */}
-              <Suspense fallback={null}>
-                <RateClienteSezione customerId={viewingCustomerDetails.id} />
-              </Suspense>
 
               {/* Prevendite del cliente (07/12/2026) */}
               <Suspense fallback={null}>

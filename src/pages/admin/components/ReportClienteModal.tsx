@@ -2,7 +2,7 @@
  * Report Cliente — Full customer profile modal
  * Shows KPIs, booking history, wallet, documents, risk score, economic chart
  */
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, Suspense } from 'react'
 import { ScheletroTesto } from '../../../components/Scheletro'
 import { authFetch } from '../../../utils/authFetch'
 import { supabase } from '../../../supabaseClient'
@@ -22,6 +22,9 @@ import { loadClubTiers, pickClubTier, DEFAULT_CLUB_TIERS, type ClubTierDef } fro
 import { listCardsFromMetadata } from '../../../utils/nexiCards'
 import CustomerAddebitoButton from './CustomerAddebitoButton'
 import CardDeleteButton from './CardDeleteButton'
+import lazyWithRetry from '../../../utils/lazyWithRetry'
+const RateClienteSezione = lazyWithRetry(() => import('./RateClienteSezione'))
+const PrevenditeClienteSezione = lazyWithRetry(() => import('./PrevenditeClienteSezione'))
 import NumeroTelefono from '../../../components/NumeroTelefono'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { percorsoStorage } from '../../../utils/percorsoStorage'
@@ -1610,6 +1613,13 @@ export default function ReportClienteModal({ customerId, onClose }: ReportClient
                   )}
                 </div>
               </div>
+
+              {/* 11/12/2026 (direzione): pagamento a rate (pratica, rate, Cambia
+                  carta) e prevendite del cliente, qui nella Scheda. */}
+              <Suspense fallback={null}>
+                <RateClienteSezione customerId={customer.id} />
+                <PrevenditeClienteSezione ids={[customer.id, customer.user_id]} email={customer.email} />
+              </Suspense>
 
             </div>
           )}
