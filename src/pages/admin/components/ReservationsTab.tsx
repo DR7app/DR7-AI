@@ -12795,6 +12795,16 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                   key={editingId || `nuova-${rateBoxSessione}`}
                   bookingId={editingId || null}
                   onBozza={editingId ? undefined : impostaBozzaRate}
+                  onAcconto={editingId ? undefined : (v: string) => {
+                    // 11/12/2026: l'acconto del piano a rate e' l'Importo Pagato. Stato
+                    // coerente da solo: niente = Da Saldare, meno del totale = Parziale.
+                    // "Pagato" metteva Importo Pagato = Totale e il piano spariva.
+                    setFormData(prev => {
+                      const paid = eurToCents(v || '0')
+                      const tot = eurToCents(prev.total_amount || '0')
+                      return { ...prev, amount_paid: v || '0', payment_status: paid <= 0 ? 'pending' : paid >= tot ? 'paid' : 'partial' }
+                    })
+                  }}
                   customerId={formData.customer_id || null}
                   totaleEur={parseFloat(String(formData.total_amount || '0').replace(',', '.')) || 0}
                   pagatoEur={parseFloat(String(formData.amount_paid || '0').replace(',', '.')) || 0}

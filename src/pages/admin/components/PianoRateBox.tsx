@@ -65,13 +65,15 @@ const dataIt = (iso: string | null) => {
 }
 const centesimi = (v: string) => Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 100)
 
-export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoEur, onBozza }: {
+export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoEur, onBozza, onAcconto }: {
   bookingId?: string | null
   customerId?: string | null
   totaleEur: number
   pagatoEur: number
   /** Prenotazione nuova: il piano scelto (null = nessun piano) si crea dopo il Salva. */
   onBozza?: (bozza: BozzaPianoRate | null) => void
+  /** 11/12/2026: acconto scritto nel riquadro = Importo Pagato e stato pagamento della prenotazione. */
+  onAcconto?: (eur: string) => void
 }) {
   const modoBozza = !bookingId
   const [disponibile, setDisponibile] = useState<boolean | null>(null)
@@ -79,7 +81,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   const [piani, setPiani] = useState<Piano[]>([])
   const [config, setConfig] = useState<ConfigRate>(CONFIG_RATE_DEFAULT)
   const [carte, setCarte] = useState<{ contractId: string; etichetta: string }[]>([])
-  const [aperto, setAperto] = useState(false)
+  // 11/12/2026 (direzione): il riquadro e' gia' aperto, senza cliccare "Imposta rate".
+  const [aperto, setAperto] = useState(true)
+  const [acconto, setAcconto] = useState(() => String(pagatoEur || 0))
   const [importoRata, setImportoRata] = useState('')
   const [frequenza, setFrequenza] = useState<Frequenza>('mensile')
   const [giorno, setGiorno] = useState(new Date().getDate())
@@ -309,6 +313,17 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
 
       {!inCorso && aperto && (
         <div className="space-y-3">
+          {onAcconto && (
+            <div className="sm:w-1/2">
+              <label className="block text-xs text-theme-text-secondary mb-1">Acconto incassato (€)</label>
+              <MoneyInput
+                value={acconto}
+                onChange={v => { setAcconto(v); onAcconto(v) }}
+                className={stile}
+              />
+              <p className="text-xs text-theme-text-muted mt-1">0 se il cliente non ha versato acconto. Aggiorna da solo Importo Pagato e Stato Pagamento.</p>
+            </div>
+          )}
           <p className="text-xs text-theme-text-muted">
             Acconto = Importo Pagato. Da rateizzare: <span className="text-theme-text-primary font-medium">{euro(restoCents)}</span>
           </p>
@@ -316,8 +331,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
               da rateizzare, il piano non nasce. Prima il riquadro taceva. */}
           {restoCents <= 0 && (
             <p className="text-xs text-red-600 dark:text-red-400">
-              Niente da rateizzare: l'Importo Pagato copre gia' il Totale. Per le rate metti in Importo Pagato solo l'acconto
-              (0 se non c'e' acconto) e lo stato pagamento su Da saldare / Parziale.
+              Niente da rateizzare: l'Importo Pagato copre gia' il Totale. {onAcconto
+                ? 'Scrivi qui sopra solo l\'acconto incassato (0 se non c\'e\').'
+                : 'Metti in Importo Pagato solo l\'acconto (0 se non c\'e\'), stato pagamento Parziale o Da Saldare, e salva la prenotazione.'}
             </p>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
