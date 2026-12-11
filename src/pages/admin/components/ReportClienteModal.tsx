@@ -132,6 +132,9 @@ type TabId = 'stato' | 'anagrafica' | 'storico' | 'economica'
 
 export default function ReportClienteModal({ customerId, onClose }: ReportClienteProps) {
   const [customer, setCustomer] = useState<CustomerData | null>(null)
+  // 11/12/2026: pacchetto membership attivo (era solo in Dettagli Completi, ora tolti).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [membership, setMembership] = useState<any>(null)
   const [scoreEmtn, setScoreEmtn] = useState<ScoreEMTN | null>(null)
   const [scoreEmtnStato, setScoreEmtnStato] = useState<'caricamento' | 'ok' | 'non_identificato' | 'errore'>('caricamento')
   const [uploadingFoto, setUploadingFoto] = useState(false)
@@ -404,6 +407,9 @@ export default function ReportClienteModal({ customerId, onClose }: ReportClient
       // Customer data
       const { data: cust } = await supabase.from('customers_extended').select('*').eq('id', customerId).single()
       setCustomer(cust)
+      supabase.from('customer_memberships').select('*').eq('client_id', customerId).eq('status', 'active')
+        .order('start_date', { ascending: false }).limit(1)
+        .then(({ data }) => setMembership(data?.[0] || null), () => setMembership(null))
 
       // Bookings — UNION across all three linkage paths (user_id, email,
       // booking_details.customer.customerId) and name fallback. Previously
@@ -1660,6 +1666,109 @@ export default function ReportClienteModal({ customerId, onClose }: ReportClient
                 <Row label="Origine" value={customer.source === 'admin' ? 'Admin' : 'Website'} />
                 <Row label="Tipo" value={customer.tipo_cliente?.replace('_', ' ') || '-'} />
               </div>
+              {/* 11/12/2026 (direzione): tutto quello che era solo in "Dettagli
+                  Cliente Completi" (tolti) ora sta qui nella Scheda. */}
+              {(() => {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const c = customer as any
+                const md = c.metadata || {}
+                const v = (...xs: unknown[]) => { for (const x of xs) { if (x !== null && x !== undefined && String(x).trim() !== '') return String(x) } return '-' }
+                const dataIt = (x: unknown) => x ? new Date(String(x)).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Rome' }) : '-'
+                const oraIt = (x: unknown) => x ? new Date(String(x)).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Rome' }) : '-'
+                const nautica = c.numero_patente_nautica || md.patente_nautica?.numero
+                const rap = md.rappresentante || {}
+                const doc = rap.documento || {}
+                const box = 'bg-theme-bg-secondary rounded-xl border border-theme-border p-4 space-y-2'
+                const titolo = 'text-sm font-bold text-theme-text-muted uppercase tracking-wider mb-2'
+                return (
+                  <>
+                    <div className={box}>
+                      <h4 className={titolo}>Pacchetto Membership</h4>
+                      {membership ? (
+                        <>
+                          <Row label="Pacchetto" value={v(membership.package_name)} />
+                          <Row label="Stato" value={membership.status === 'active' ? 'Attivo' : v(membership.status)} />
+                          <Row label="Data attivazione" value={dataIt(membership.start_date)} />
+                          <Row label="Data scadenza" value={membership.end_date ? dataIt(membership.end_date) : 'Illimitato'} />
+                          <Row label="Riferimento ordine" value={v(membership.external_order_id)} />
+                          <Row label="Fonte" value={v(membership.source, 'dr7empire.com')} />
+                        </>
+                      ) : <p className="text-sm text-theme-text-muted">Nessun pacchetto attivo</p>}
+                    </div>
+
+                    {c.tipo_cliente === 'persona_fisica' && (
+                      <div className={box}>
+                        <h4 className={titolo}>Patente e nascita</h4>
+                        <Row label="Luogo di nascita" value={c.citta_nascita || c.luogo_nascita ? `${c.citta_nascita || c.luogo_nascita} (${v(md.provincia_nascita)})` : '-'} />
+                        <Row label="Numero patente" value={v(c.numero_patente, c.patente, c.driver_license_number)} />
+                        <Row label="Categoria patente" value={v(c.tipo_patente, md.patente?.tipo)} />
+                        <Row label="Ente rilascio" value={v(c.emessa_da, md.patente?.ente)} />
+                        <Row label="Data rilascio" value={v(c.data_rilascio_patente, md.patente?.rilascio)} />
+                        <Row label="Data scadenza" value={v(c.scadenza_patente, md.patente?.scadenza)} />
+                        {nautica && (
+                          <>
+                            <Row label="Patente nautica" value={String(nautica)} />
+                            <Row label="Abilitazione nautica" value={[
+                              c.categoria_patente_nautica || md.patente_nautica?.categoria,
+                              c.limite_patente_nautica || md.patente_nautica?.limite,
+                              c.abilitazione_patente_nautica || md.patente_nautica?.abilitazione,
+                            ].filter(Boolean).join(' — ') || '-'} />
+                            <Row label="Scadenza nautica" value={v(c.scadenza_patente_nautica, md.patente_nautica?.scadenza)} />
+                          </>
+                        )}
+                        <Row label="PEC" value={v(c.pec)} />
+                      </div>
+                    )}
+
+                    {c.tipo_cliente === 'azienda' && (
+                      <div className={box}>
+                        <h4 className={titolo}>Dati azienda</h4>
+                        <Row label="Ragione sociale" value={v(c.ragione_sociale, c.denominazione)} />
+                        <Row label="Codice destinatario" value={v(c.codice_destinatario)} />
+                        <Row label="PEC" value={v(c.pec)} />
+                        <Row label="Sede legale" value={v(c.sede_legale, c.indirizzo_azienda, c.indirizzo)} />
+                        <Row label="Sede operativa" value={v(md.sede_operativa)} />
+                        <Row label="Indirizzo DDT" value={v(c.indirizzo_ddt)} />
+                        <Row label="Contatti cliente" value={v(c.contatti_cliente)} />
+                        <h4 className={`${titolo} mt-4`}>Rappresentante legale</h4>
+                        <Row label="Nome" value={[rap.nome, rap.cognome].filter(Boolean).join(' ') || '-'} />
+                        <Row label="Codice fiscale" value={v(rap.cf)} />
+                        <Row label="Ruolo" value={v(rap.ruolo)} />
+                        <Row label="Documento" value={doc.tipo || doc.numero ? `${v(doc.tipo)} n. ${v(doc.numero)}` : '-'} />
+                        <Row label="Rilasciato" value={doc.rilascio || doc.luogo ? `${v(doc.rilascio)} a ${v(doc.luogo)}` : '-'} />
+                        <Row label="Scadenza documento" value={v(doc.scadenza)} />
+                      </div>
+                    )}
+
+                    {c.tipo_cliente === 'pubblica_amministrazione' && (
+                      <div className={box}>
+                        <h4 className={titolo}>Pubblica Amministrazione</h4>
+                        <Row label="Ente o ufficio" value={v(c.ente_ufficio, c.denominazione)} />
+                        <Row label="Codice univoco" value={v(c.codice_univoco)} />
+                        <Row label="Codice fiscale" value={v(c.codice_fiscale_pa, c.codice_fiscale)} />
+                        <Row label="Codice IPA" value={v(c.codice_ipa)} />
+                        <Row label="Citta" value={v(c.citta, c.citta_residenza)} />
+                      </div>
+                    )}
+
+                    <div className={box}>
+                      <h4 className={titolo}>Altre informazioni</h4>
+                      <Row label="Residenza (zona)" value={c.residency_zone === 'RESIDENTE_CAGLIARI_SUD_SARDEGNA' ? 'Residente Cagliari - Sud Sardegna' : c.residency_zone === 'NON_RESIDENTE' ? 'Non residente' : '-'} />
+                      <Row label="Fonte" value={c.source === 'admin' ? 'Pannello Admin' : c.source === 'website' ? 'Sito Web' : '-'} />
+                      <Row label="Data creazione" value={oraIt(c.created_at)} />
+                      <Row label="Ultimo aggiornamento" value={oraIt(c.updated_at)} />
+                    </div>
+
+                    {(c.notes || md.note || c.note) && (
+                      <div className={`${box} md:col-span-2`}>
+                        <h4 className={titolo}>Note</h4>
+                        <p className="text-sm text-theme-text-primary whitespace-pre-wrap">{c.notes || md.note || c.note}</p>
+                      </div>
+                    )}
+                  </>
+                )
+              })()}
+
               {/* Dettaglio fronte/retro: il riepilogo sta nella colonna destra. */}
               <div className="bg-theme-bg-secondary rounded-xl border border-theme-border p-4 md:col-span-2">
                 <h4 className="text-sm font-bold text-theme-text-muted uppercase tracking-wider mb-2">Documenti ({documents.length} archiviati)</h4>
