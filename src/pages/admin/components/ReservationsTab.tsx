@@ -18,6 +18,7 @@ import {
 } from '../../../utils/meteoConfig'
 import { mareFormSectionsOff } from './mareFormSections'
 import PianoRateBox from './PianoRateBox'
+import { creaPianoRate, type BozzaPianoRate } from '../../../utils/creaPianoRate'
 import Paginazione from './Paginazione'
 import { isNexiPayByLink, isCreditWallet, isContanti } from '../../../utils/paymentMethodMatchers'
 import { percentualeContanti, totaleConContanti } from '../../../utils/maggiorazioneContanti'
@@ -782,6 +783,9 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   // OTP email shows only what the operator actually changed.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const editFormSnapshotRef = useRef<Record<string, any> | null>(null)
+  // 11/12/2026: piano a rate scelto su una prenotazione NUOVA: si crea dopo l'insert.
+  const bozzaRateRef = useRef<BozzaPianoRate | null>(null)
+  const impostaBozzaRate = useCallback((b: BozzaPianoRate | null) => { bozzaRateRef.current = b }, [])
   // 17/09/2026: la riga intera della prenotazione aperta in modifica.
   // Il salvataggio riparte da TUTTO il suo booking_details (vedi
   // processBookingSubmission): mai piu' una modifica che cancella i dati
@@ -8159,6 +8163,22 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
         })
       }
 
+      // ── Pagamento a rate scelto in creazione (11/12/2026) ──────────────
+      // Il piano e il suo contratto (Autorizzazione all'addebito automatico,
+      // in firma con DR7 Trust) nascono ora che c'e' l'id. Il contratto di
+      // noleggio resta quello normale. Non blocca il salvataggio.
+      if (!editingId && insertedBooking?.id && bozzaRateRef.current) {
+        const bozzaRate = bozzaRateRef.current
+        bozzaRateRef.current = null
+        try {
+          const esito = await creaPianoRate(insertedBooking.id, bozzaRate)
+          toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto delle rate inviato in firma' : ''}`, { duration: 6000 })
+          if (esito.avviso) toast.error(esito.avviso, { duration: 9000 })
+        } catch (e) {
+          toast.error('Prenotazione salvata, ma il piano a rate non e\' stato creato: ' + ((e as Error).message || '') + '. Crealo dalla modifica della prenotazione.', { duration: 10000 })
+        }
+      }
+
       // ── Credit Wallet: conferma di cosa e' uscito davvero ──────────────
       // L'addebito lo ha gia' fatto il database insieme al salvataggio
       // (trigger trg_dr7_wallet_sync_prenotazione): qui si rilegge il registro
@@ -12757,10 +12777,12 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                 onChange={(e) => { const v = e.target.value; setFormData(prev => ({ ...prev, currency: v })) }}
               />
               {/* 11/12/2026: pagamento a rate (acconto = Importo Pagato, resto a rate).
-                  Solo su una prenotazione gia' salvata: le rate si legano al suo id. */}
-              {editingId && (
+                  Prenotazione nuova: il piano si sceglie qui e si crea dopo il Salva. */}
+              {(
                 <PianoRateBox
-                  bookingId={editingId}
+                  key={editingId || 'nuova'}
+                  bookingId={editingId || null}
+                  onBozza={editingId ? undefined : impostaBozzaRate}
                   customerId={formData.customer_id || null}
                   totaleEur={parseFloat(String(formData.total_amount || '0').replace(',', '.')) || 0}
                   pagatoEur={parseFloat(String(formData.amount_paid || '0').replace(',', '.')) || 0}

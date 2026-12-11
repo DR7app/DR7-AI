@@ -51,12 +51,13 @@ export function normalizzaConfigRate(raw: unknown): ConfigRate {
   }
 }
 
-export type Frequenza = 'giornaliero' | 'settimanale' | 'bisettimanale' | 'mensile'
+export type Frequenza = 'giornaliero' | 'settimanale' | 'bisettimanale' | 'due_volte_mese' | 'mensile'
 
 export const ETICHETTE_FREQUENZA: Record<Frequenza, string> = {
   giornaliero: 'Ogni giorno',
   settimanale: 'Ogni settimana',
   bisettimanale: 'Ogni 2 settimane',
+  due_volte_mese: 'Due volte al mese',
   mensile: 'Ogni mese',
 }
 
@@ -85,6 +86,7 @@ const giorniNelMese = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getU
  *  - mensile: `giorno` = giorno del mese (1-31; nei mesi corti, l'ultimo giorno);
  *  - settimanale / bisettimanale: `giorno` = giorno della settimana (1 = lunedi ... 7 = domenica);
  *  - giornaliero: ogni giorno a partire da `inizio` (`giorno` ignorato);
+ *  - due_volte_mese: `giorno` e `giorno2` = i due giorni del mese (es. 1 e 15);
  *  - inizio: prima data possibile (YYYY-MM-DD), compresa.
  */
 export function calcolaPianoRate(p: {
@@ -92,6 +94,8 @@ export function calcolaPianoRate(p: {
   rataCents: number
   frequenza: Frequenza
   giorno: number
+  /** Solo due_volte_mese: il secondo giorno del mese. */
+  giorno2?: number
   inizio: string
 }): RataCalcolata[] {
   const resto = Math.round(p.restoCents)
@@ -108,6 +112,20 @@ export function calcolaPianoRate(p: {
     if (Math.min(g, giorniNelMese(y, m)) < d0) { m++; if (m > 12) { m = 1; y++ } }
     while (date.length < n) {
       date.push(isoData(y, m, Math.min(g, giorniNelMese(y, m))))
+      m++; if (m > 12) { m = 1; y++ }
+    }
+  } else if (p.frequenza === 'due_volte_mese') {
+    // 11/12/2026 (direzione): "due volte al mese" = due giorni fissi, es. 1 e 15.
+    const giorni = [p.giorno, p.giorno2 ?? 15]
+      .map(g => Math.min(Math.max(1, Math.round(Number(g) || 1)), 31))
+      .sort((a, b) => a - b)
+    let y = y0, m = m0
+    while (date.length < n) {
+      const visti = new Set<string>()
+      for (const g of giorni) {
+        const d = isoData(y, m, Math.min(g, giorniNelMese(y, m)))
+        if (d >= p.inizio && !visti.has(d) && date.length < n) { date.push(d); visti.add(d) }
+      }
       m++; if (m > 12) { m = 1; y++ }
     }
   } else if (p.frequenza === 'giornaliero') {

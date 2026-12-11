@@ -79,3 +79,34 @@ export async function registraRataPagata(
   }
   return true
 }
+
+/**
+ * 11/12/2026 (direzione): il piano a rate puo' nascere senza carta (cliente
+ * nuovo, nessuna carta salvata). La carta che il cliente registra pagando con
+ * il link di DR7 (acconto o una rata) diventa la carta delle rate ancora senza
+ * carta: e' quella che l'Autorizzazione all'addebito (Mod. SDD-01, parte B)
+ * autorizza. Le rate che hanno gia' una carta non si toccano.
+ * Ritorna quante rate hanno ricevuto la carta.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function collegaCartaAlleRate(supabase: any, bookingId: string, contractId: string, etichetta?: string): Promise<number> {
+  if (!bookingId || !contractId) return 0
+  const { data, error } = await supabase.from('booking_rate')
+    .update({ contract_id: contractId })
+    .eq('booking_id', bookingId).eq('stato', 'da_pagare').is('contract_id', null)
+    .select('id')
+  if (error) {
+    // Tabella non ancora creata: nulla da fare.
+    console.warn('[rate] carta non collegata alle rate:', error.message)
+    return 0
+  }
+  const n = (data || []).length
+  if (n > 0) {
+    await supabase.from('booking_rate_piani')
+      .update({ contract_id: contractId, ...(etichetta ? { carta_etichetta: etichetta } : {}) })
+      .eq('booking_id', bookingId).eq('stato', 'attivo').is('contract_id', null)
+      .then(() => undefined, () => undefined)
+    console.log(`[rate] carta ${contractId} collegata a ${n} rate della prenotazione ${bookingId}`)
+  }
+  return n
+}

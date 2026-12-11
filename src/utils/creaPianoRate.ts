@@ -1,0 +1,106 @@
+/**
+ * PAGAMENTO A RATE — crea il piano e manda il contratto in firma (11/12/2026).
+ *
+ * Usato da PianoRateBox (prenotazione gia' salvata) e da ReservationsTab
+ * (piano scelto mentre si crea la prenotazione: si crea subito dopo il
+ * salvataggio, quando c'e' l'id).
+ *
+ *  1. riga in booking_rate_piani (numero pratica 1, 2, 3... e riferimento del
+ *     mandato DR7-MIT-000001 li da' il database);
+ *  2. le rate in booking_rate, legate al piano;
+ *  3. mandato-rate-init: compila l'Autorizzazione all'addebito automatico
+ *     (Mod. SDD-01 rev. 4, parte B carta) e la manda in firma con DR7 Trust.
+ *
+ * Se la tabella dei piani non c'e' ancora (migrazione 20261212 non eseguita)
+ * le rate si creano lo stesso, senza contratto: lo dice `avviso`.
+ */
+import { supabase } from '../supabaseClient'
+import { authFetch } from './authFetch'
+import type { Frequenza, RataCalcolata } from './pianoRate'
+
+export interface BozzaPianoRate {
+  rataCents: number
+  frequenza: Frequenza
+  giorno: number
+  giorno2: number | null
+  contractId: string | null
+  cartaEtichetta: string | null
+  rate: RataCalcolata[]
+}
+
+export interface EsitoPianoRate {
+  pianoId: string | null
+  nRate: number
+  pratica: number | null
+  firmaInviata: boolean
+  avviso: string | null
+}
+
+export async function creaPianoRate(bookingId: string, bozza: BozzaPianoRate, numeroDa = 0): Promise<EsitoPianoRate> {
+  if (!bozza.rate.length) throw new Error('Nessuna rata da creare')
+  const { data: utente } = await supabase.auth.getUser()
+  const creatoDa = utente?.user?.email || null
+
+  let pianoId: string | null = null
+  let pratica: number | null = null
+  let avviso: string | null = null
+  const { data: piano, error: ePiano } = await supabase.from('booking_rate_piani').insert({
+    booking_id: bookingId,
+    frequenza: bozza.frequenza,
+    giorno: bozza.giorno,
+    giorno2: bozza.frequenza === 'due_volte_mese' ? bozza.giorno2 : null,
+    rata_cents: bozza.rataCents,
+    n_rate: bozza.rate.length,
+    totale_cents: bozza.rate.reduce((s, r) => s + r.importo_cents, 0),
+    prima_rata: bozza.rate[0].scadenza,
+    ultima_rata: bozza.rate[bozza.rate.length - 1].scadenza,
+    contract_id: bozza.contractId,
+    carta_etichetta: bozza.cartaEtichetta,
+    creato_da: creatoDa,
+  }).select('id, numero_pratica').single()
+  if (ePiano) {
+    console.warn('[rate] piano non creato (migrazione 20261212_booking_rate_piani?):', ePiano.message)
+    avviso = 'Contratto delle rate non generato: manca la tabella dei piani (eseguire lo script SQL 20261212_booking_rate_piani).'
+  } else {
+    pianoId = piano.id
+    pratica = Number(piano.numero_pratica)
+  }
+
+  const { error: eRate } = await supabase.from('booking_rate').insert(bozza.rate.map(r => ({
+    booking_id: bookingId,
+    numero: numeroDa + r.numero,
+    scadenza: r.scadenza,
+    importo_cents: r.importo_cents,
+    contract_id: bozza.contractId,
+    creato_da: creatoDa,
+    ...(pianoId ? { piano_id: pianoId } : {}),
+  })))
+  if (eRate) {
+    if (pianoId) await supabase.from('booking_rate_piani').delete().eq('id', pianoId)
+    throw eRate
+  }
+
+  let firmaInviata = false
+  if (pianoId) {
+    const esito = await inviaContrattoRate(pianoId)
+    firmaInviata = esito.ok
+    if (!esito.ok) avviso = `Rate create, ma il contratto delle rate non e' partito: ${esito.errore}`
+  }
+  return { pianoId, nRate: bozza.rate.length, pratica, firmaInviata, avviso }
+}
+
+/** Compila il contratto del piano; invia=true lo manda anche in firma (DR7 Trust). */
+export async function inviaContrattoRate(pianoId: string, invia = true): Promise<{ ok: boolean; documentoUrl?: string; errore?: string }> {
+  try {
+    const res = await authFetch('/.netlify/functions/mandato-rate-init', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pianoId, invia }),
+    })
+    const out = await res.json().catch(() => ({}))
+    if (!res.ok) return { ok: false, errore: out.error || `HTTP ${res.status}` }
+    return { ok: true, documentoUrl: out.documentoUrl }
+  } catch (e) {
+    return { ok: false, errore: (e as Error).message || 'errore di rete' }
+  }
+}

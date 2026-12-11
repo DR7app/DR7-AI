@@ -7,18 +7,26 @@ import {
   CONFIG_RATE_DEFAULT, ETICHETTE_FREQUENZA, GIORNI_SETTIMANA, RATE_CONFIG_KEY,
   calcolaPianoRate, normalizzaConfigRate, oggiRoma, type ConfigRate, type Frequenza,
 } from '../../../utils/pianoRate'
+import { creaPianoRate, inviaContrattoRate, type BozzaPianoRate } from '../../../utils/creaPianoRate'
 
 /**
  * PAGAMENTO A RATE nella prenotazione (11/12/2026, direzione).
  *
  * Acconto = Importo Pagato. Il resto (Totale - Pagato) va in rate di importo
- * fisso: ogni settimana, ogni 2 settimane o ogni mese, nel giorno scelto.
- * Il giorno della rata il server addebita la carta Nexi scelta; se non passa,
- * o senza carta, parte il link (rate-prelievo-cron). Regole: Centralina Pro >
- * Pagamento a rate.
+ * fisso: ogni giorno, ogni settimana, ogni 2 settimane, due volte al mese (es.
+ * il 1 e il 15) o ogni mese. Il giorno della rata il server addebita la carta
+ * tokenizzata del cliente; se non passa parte il link (rate-prelievo-cron).
+ * Regole: Centralina Pro > Pagamento a rate.
  *
- * Le rate si salvano subito (tabella booking_rate), non con il Salva della
- * prenotazione. Tabella non ancora creata = il riquadro non compare.
+ * Ogni piano ha il suo contratto, IN PIU' di quello di noleggio:
+ * "Autorizzazione all'addebito automatico" (Mod. SDD-01 rev. 4, parte B
+ * carta), compilato e mandato in firma con DR7 Trust appena il piano nasce.
+ *
+ * Due modi:
+ *  - prenotazione gia' salvata (bookingId): le rate si creano col pulsante;
+ *  - prenotazione nuova (onBozza): il piano si sceglie qui e si crea subito
+ *    dopo il Salva della prenotazione (ReservationsTab).
+ * Tabella non ancora creata = il riquadro non compare.
  */
 
 interface Rata {
@@ -34,6 +42,18 @@ interface Rata {
   pagata_at: string | null
 }
 
+interface Piano {
+  id: string
+  numero_pratica: number
+  riferimento_mandato: string
+  stato: 'attivo' | 'annullato'
+  documento_url: string | null
+  firma_request_id: string | null
+  firma_inviata_at: string | null
+  firma_errore: string | null
+  carta_etichetta: string | null
+}
+
 const euro = (cents: number) => `€ ${(cents / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const dataIt = (iso: string | null) => {
   if (!iso) return '—'
@@ -42,25 +62,37 @@ const dataIt = (iso: string | null) => {
 }
 const centesimi = (v: string) => Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 100)
 
-export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoEur }: {
-  bookingId: string
+export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoEur, onBozza }: {
+  bookingId?: string | null
   customerId?: string | null
   totaleEur: number
   pagatoEur: number
+  /** Prenotazione nuova: il piano scelto (null = nessun piano) si crea dopo il Salva. */
+  onBozza?: (bozza: BozzaPianoRate | null) => void
 }) {
+  const modoBozza = !bookingId
   const [disponibile, setDisponibile] = useState<boolean | null>(null)
   const [rate, setRate] = useState<Rata[]>([])
+  const [piani, setPiani] = useState<Piano[]>([])
   const [config, setConfig] = useState<ConfigRate>(CONFIG_RATE_DEFAULT)
   const [carte, setCarte] = useState<{ contractId: string; etichetta: string }[]>([])
   const [aperto, setAperto] = useState(false)
   const [importoRata, setImportoRata] = useState('')
   const [frequenza, setFrequenza] = useState<Frequenza>('mensile')
   const [giorno, setGiorno] = useState(new Date().getDate())
+  const [giorno2, setGiorno2] = useState(15)
   const [inizio, setInizio] = useState(oggiRoma())
   const [carta, setCarta] = useState('')
   const [salvataggio, setSalvataggio] = useState(false)
+  const [invioId, setInvioId] = useState<string | null>(null)
 
   const carica = useCallback(async () => {
+    if (!bookingId) {
+      // Prenotazione nuova: basta sapere che la tabella esiste.
+      const { error } = await supabase.from('booking_rate').select('id').limit(1)
+      setDisponibile(!error)
+      return
+    }
     const { data, error } = await supabase
       .from('booking_rate')
       .select('id, numero, scadenza, importo_cents, stato, contract_id, carta_esito, link_inviato_at, pagata_con, pagata_at')
@@ -74,6 +106,12 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
     }
     setRate((data || []) as Rata[])
     setDisponibile(true)
+    const { data: p, error: eP } = await supabase
+      .from('booking_rate_piani')
+      .select('id, numero_pratica, riferimento_mandato, stato, documento_url, firma_request_id, firma_inviata_at, firma_errore, carta_etichetta')
+      .eq('booking_id', bookingId)
+      .order('numero_pratica', { ascending: true })
+    setPiani(eP ? [] : ((p || []) as Piano[]))
   }, [bookingId])
 
   useEffect(() => { void carica() }, [carica])
@@ -84,7 +122,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   }, [])
 
   useEffect(() => {
-    if (!customerId) { setCarte([]); return }
+    if (!customerId) { setCarte([]); setCarta(''); return }
     supabase.from('customers_extended').select('metadata').eq('id', customerId).maybeSingle()
       .then(({ data }) => {
         // Solo carte tokenizzate e addebitabili: una carta "non addebitabile"
@@ -102,9 +140,29 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
 
   const restoCents = Math.max(0, Math.round(totaleEur * 100) - Math.round(pagatoEur * 100))
   const anteprima = useMemo(
-    () => calcolaPianoRate({ restoCents, rataCents: centesimi(importoRata), frequenza, giorno, inizio }),
-    [restoCents, importoRata, frequenza, giorno, inizio],
+    () => calcolaPianoRate({ restoCents, rataCents: centesimi(importoRata), frequenza, giorno, giorno2, inizio }),
+    [restoCents, importoRata, frequenza, giorno, giorno2, inizio],
   )
+
+  const bozza = useMemo<BozzaPianoRate | null>(() => {
+    if (!aperto || !anteprima.length || anteprima.length > config.max_rate) return null
+    return {
+      rataCents: centesimi(importoRata),
+      frequenza,
+      giorno,
+      giorno2: frequenza === 'due_volte_mese' ? giorno2 : null,
+      contractId: carta || null,
+      cartaEtichetta: carte.find(c => c.contractId === carta)?.etichetta || null,
+      rate: anteprima,
+    }
+  }, [aperto, anteprima, config.max_rate, importoRata, frequenza, giorno, giorno2, carta, carte])
+
+  // Prenotazione nuova: il piano scelto sale a ReservationsTab, che lo crea dopo il Salva.
+  useEffect(() => {
+    if (!modoBozza) return
+    onBozza?.(bozza)
+    return () => onBozza?.(null)
+  }, [modoBozza, bozza, onBozza])
 
   const attive = rate.filter(r => r.stato !== 'annullata')
   // Un piano nuovo si puo' impostare quando non c'e' nessuna rata ancora da pagare.
@@ -113,26 +171,21 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   const ultimoNumero = rate.reduce((m, r) => Math.max(m, r.numero), 0)
 
   async function creaPiano() {
+    if (!bookingId) return
     if (restoCents <= 0) return toast.error('Niente da rateizzare: Importo Pagato copre gia\' il Totale')
     if (!anteprima.length) return toast.error('Inserisci l\'importo della rata')
     if (anteprima.length > config.max_rate) return toast.error(`Troppe rate (${anteprima.length}): il massimo in Centralina Pro e' ${config.max_rate}`)
+    if (!bozza) return
     const testo = `Creare ${anteprima.length} rate per ${euro(restoCents)}?\n\n`
-      + `${carta ? 'Ogni rata si addebita sulla carta scelta; se non passa, parte il link di pagamento.' : 'Nessuna carta: per ogni rata parte il link di pagamento.'}\n\n`
+      + `${carta ? 'Ogni rata si addebita sulla carta scelta; se non passa, parte il link di pagamento.' : 'Nessuna carta salvata: si usera\' la carta con cui il cliente paga il link (acconto o prima rata).'}\n\n`
+      + 'Al cliente parte subito, in firma con DR7 Trust, l\'Autorizzazione all\'addebito automatico.\n\n'
       + 'Totale e Importo Pagato devono essere gia\' salvati sulla prenotazione.'
     if (!window.confirm(testo)) return
     setSalvataggio(true)
     try {
-      const { data: utente } = await supabase.auth.getUser()
-      const { error } = await supabase.from('booking_rate').insert(anteprima.map(r => ({
-        booking_id: bookingId,
-        numero: ultimoNumero + r.numero,
-        scadenza: r.scadenza,
-        importo_cents: r.importo_cents,
-        contract_id: carta || null,
-        creato_da: utente?.user?.email || null,
-      })))
-      if (error) throw error
-      toast.success(`Piano di ${anteprima.length} rate creato`)
+      const esito = await creaPianoRate(bookingId, bozza, ultimoNumero)
+      toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto inviato in firma' : ''}`)
+      if (esito.avviso) toast.error(esito.avviso, { duration: 9000 })
       setAperto(false)
       await carica()
     } catch (e) {
@@ -143,16 +196,34 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   }
 
   async function annullaPiano() {
+    if (!bookingId) return
     if (!window.confirm('Annullare tutte le rate non ancora pagate? Le rate pagate restano.')) return
     const { error } = await supabase.from('booking_rate').update({ stato: 'annullata' }).eq('booking_id', bookingId).eq('stato', 'da_pagare')
     if (error) return toast.error('Annullamento non riuscito: ' + error.message)
+    await supabase.from('booking_rate_piani').update({ stato: 'annullato' }).eq('booking_id', bookingId).eq('stato', 'attivo')
     toast.success('Rate non pagate annullate')
     await carica()
+  }
+
+  async function contratto(p: Piano, invia: boolean) {
+    if (invia && !window.confirm(`Mandare di nuovo in firma l'Autorizzazione all'addebito ${p.riferimento_mandato}?`)) return
+    setInvioId(p.id)
+    try {
+      const esito = await inviaContrattoRate(p.id, invia)
+      if (!esito.ok) return toast.error('Contratto non generato: ' + esito.errore)
+      if (invia) toast.success('Contratto delle rate inviato in firma')
+      else if (esito.documentoUrl) window.open(esito.documentoUrl, '_blank', 'noopener')
+      await carica()
+    } finally {
+      setInvioId(null)
+    }
   }
 
   if (!disponibile) return null
 
   const stile = 'w-full bg-theme-bg-tertiary border border-theme-border-light rounded-lg px-3 py-2 text-sm text-theme-text-primary focus:outline-none focus:ring-1 focus:ring-dr7-gold'
+  const opzioniGiornoMese = Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{`Il ${i + 1}`}</option>)
+  const pianiAttivi = piani.filter(p => p.stato === 'attivo')
 
   return (
     <div className="p-3 rounded-lg border border-theme-border space-y-3">
@@ -161,10 +232,32 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
         {!inCorso && !aperto && (
           <button type="button" onClick={() => setAperto(true)} className="text-xs text-dr7-gold hover:underline">Imposta rate</button>
         )}
+        {modoBozza && aperto && (
+          <button type="button" onClick={() => setAperto(false)} className="text-xs text-theme-text-secondary hover:underline">Nessuna rata</button>
+        )}
       </div>
       {!config.attivo && (
         <p className="text-xs text-amber-700 dark:text-amber-400">Addebiti automatici spenti in Centralina Pro: le rate non partono da sole.</p>
       )}
+
+      {pianiAttivi.map(p => (
+        <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-xs bg-theme-bg-tertiary rounded-lg px-2 py-1.5">
+          <span className="text-theme-text-secondary">
+            Pratica n. <span className="text-theme-text-primary font-medium">{p.numero_pratica}</span> · {p.riferimento_mandato}
+            {p.carta_etichetta ? ` · carta ${p.carta_etichetta}` : ' · carta: quella del primo pagamento con link'}
+            {' — '}
+            {p.firma_errore
+              ? <span className="text-red-600 dark:text-red-400">contratto non partito: {p.firma_errore}</span>
+              : p.firma_inviata_at
+                ? <span>contratto in firma dal {dataIt(p.firma_inviata_at)}</span>
+                : <span>contratto non ancora inviato</span>}
+          </span>
+          <span className="flex gap-3">
+            <button type="button" disabled={invioId === p.id} onClick={() => contratto(p, false)} className="text-dr7-gold hover:underline disabled:opacity-50">Scarica contratto</button>
+            <button type="button" disabled={invioId === p.id} onClick={() => contratto(p, true)} className="text-dr7-gold hover:underline disabled:opacity-50">{p.firma_inviata_at ? 'Rinvia in firma' : 'Invia in firma'}</button>
+          </span>
+        </div>
+      ))}
 
       {attive.length > 0 && (
         <>
@@ -223,21 +316,35 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
                 onChange={e => {
                   const f = e.target.value as Frequenza
                   setFrequenza(f)
-                  setGiorno(f === 'mensile' ? new Date().getDate() : ((new Date().getDay() + 6) % 7) + 1)
+                  if (f === 'due_volte_mese') { setGiorno(1); setGiorno2(15) }
+                  else setGiorno(f === 'mensile' ? new Date().getDate() : ((new Date().getDay() + 6) % 7) + 1)
                 }}
                 className={stile}
               >
                 {(Object.keys(ETICHETTE_FREQUENZA) as Frequenza[]).map(f => <option key={f} value={f}>{ETICHETTE_FREQUENZA[f]}</option>)}
               </select>
             </div>
-            {frequenza !== 'giornaliero' && <div>
-              <label className="block text-xs text-theme-text-secondary mb-1">{frequenza === 'mensile' ? 'Giorno del mese' : 'Giorno della settimana'}</label>
-              <select value={giorno} onChange={e => setGiorno(Number(e.target.value))} className={stile}>
-                {frequenza === 'mensile'
-                  ? Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{`Il ${i + 1}`}</option>)
-                  : GIORNI_SETTIMANA.map((g, i) => <option key={g} value={i + 1}>{g}</option>)}
-              </select>
-            </div>}
+            {frequenza === 'due_volte_mese' ? (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs text-theme-text-secondary mb-1">Primo giorno</label>
+                  <select value={giorno} onChange={e => setGiorno(Number(e.target.value))} className={stile}>{opzioniGiornoMese}</select>
+                </div>
+                <div>
+                  <label className="block text-xs text-theme-text-secondary mb-1">Secondo giorno</label>
+                  <select value={giorno2} onChange={e => setGiorno2(Number(e.target.value))} className={stile}>{opzioniGiornoMese}</select>
+                </div>
+              </div>
+            ) : frequenza !== 'giornaliero' && (
+              <div>
+                <label className="block text-xs text-theme-text-secondary mb-1">{frequenza === 'mensile' ? 'Giorno del mese' : 'Giorno della settimana'}</label>
+                <select value={giorno} onChange={e => setGiorno(Number(e.target.value))} className={stile}>
+                  {frequenza === 'mensile'
+                    ? opzioniGiornoMese
+                    : GIORNI_SETTIMANA.map((g, i) => <option key={g} value={i + 1}>{g}</option>)}
+                </select>
+              </div>
+            )}
             <div>
               <label className="block text-xs text-theme-text-secondary mb-1">Prima rata a partire dal</label>
               <input type="date" value={inizio} onChange={e => setInizio(e.target.value)} className={stile} />
@@ -246,9 +353,13 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
               <label className="block text-xs text-theme-text-secondary mb-1">Carta da addebitare</label>
               <select value={carta} onChange={e => setCarta(e.target.value)} className={stile}>
                 {carte.map(c => <option key={c.contractId} value={c.contractId}>{c.etichetta}</option>)}
-                <option value="">Nessuna carta: solo link di pagamento</option>
+                <option value="">Nessuna carta salvata: quella con cui il cliente paga il link</option>
               </select>
-              {!carte.length && <p className="text-xs text-theme-text-muted mt-1">Il cliente non ha carte salvate: per ogni rata partira' il link.</p>}
+              {!carte.length && (
+                <p className="text-xs text-theme-text-muted mt-1">
+                  Il cliente non ha carte salvate: la carta con cui paga il link (acconto o prima rata) diventa la carta delle rate.
+                </p>
+              )}
             </div>
           </div>
 
@@ -266,17 +377,25 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             </div>
           )}
 
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setAperto(false)} className="px-3 py-1.5 rounded-lg text-xs border border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover">Chiudi</button>
-            <button
-              type="button"
-              onClick={creaPiano}
-              disabled={salvataggio || !anteprima.length}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-dr7-gold text-white hover:opacity-90 disabled:opacity-50"
-            >
-              {salvataggio ? 'Creazione...' : `Crea ${anteprima.length || ''} rate`}
-            </button>
-          </div>
+          {modoBozza ? (
+            <p className="text-xs text-theme-text-muted">
+              {bozza
+                ? `${bozza.rate.length} rate: si creano al Salva della prenotazione e parte in firma l'Autorizzazione all'addebito automatico, insieme al contratto di noleggio.`
+                : 'Inserisci l\'importo della rata per vedere il piano.'}
+            </p>
+          ) : (
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setAperto(false)} className="px-3 py-1.5 rounded-lg text-xs border border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover">Chiudi</button>
+              <button
+                type="button"
+                onClick={creaPiano}
+                disabled={salvataggio || !anteprima.length}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-dr7-gold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                {salvataggio ? 'Creazione...' : `Crea ${anteprima.length || ''} rate`}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

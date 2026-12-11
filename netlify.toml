@@ -281,3 +281,8 @@
 # del contratto. Se mancano, la function li scarica dal CDN.
 [functions."contratto-cortesia-background"]
   included_files = ["netlify/functions/assets/fonts/*.ttf"]
+
+# Pagamento a rate — modello "Autorizzazione all'addebito automatico" (Mod.
+# SDD-01 rev. 4) e font Inter con cui si compila.
+[functions."mandato-rate-init"]
+  included_files = ["netlify/functions/assets/mandato-rate/*"]

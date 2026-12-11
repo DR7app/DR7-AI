@@ -40,6 +40,16 @@ describe('calcolaPianoRate', () => {
     expect(r.map(x => x.scadenza)).toEqual(['2027-01-20', '2027-02-20'])
   })
 
+  it('due volte al mese: il 1 e il 15, partendo dal giorno dopo', () => {
+    const r = calcolaPianoRate({ restoCents: 400, rataCents: 100, frequenza: 'due_volte_mese', giorno: 15, giorno2: 1, inizio: '2026-12-10' })
+    expect(r.map(x => x.scadenza)).toEqual(['2026-12-15', '2027-01-01', '2027-01-15', '2027-02-01'])
+  })
+
+  it('due volte al mese: 15 e 31 a febbraio = 15 e 28', () => {
+    const r = calcolaPianoRate({ restoCents: 200, rataCents: 100, frequenza: 'due_volte_mese', giorno: 15, giorno2: 31, inizio: '2027-02-01' })
+    expect(r.map(x => x.scadenza)).toEqual(['2027-02-15', '2027-02-28'])
+  })
+
   it('ogni giorno', () => {
     const r = calcolaPianoRate({ restoCents: 300, rataCents: 100, frequenza: 'giornaliero', giorno: 1, inizio: '2026-12-30' })
     expect(r.map(x => x.scadenza)).toEqual(['2026-12-30', '2026-12-31', '2027-01-01'])

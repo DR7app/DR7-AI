@@ -1,7 +1,7 @@
 import { getCorsOrigin } from './cors-headers'
 import { Handler } from '@netlify/functions';
 import { scopoPagamento } from './utils/scopoPagamento';
-import { registraRataPagata } from './utils/rate';
+import { registraRataPagata, collegaCartaAlleRate } from './utils/rate';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { detectCardType, logCardAttempt, voidNexiTransaction, cancelBooking, notifyPrepaidBlocked } from './prepaid-card-guard';
@@ -549,6 +549,9 @@ const handler: Handler = async (event) => {
                         }
                     } else {
                         console.warn(`[nexi-payment-callback] Rata ${transaction.metadata?.rata_id}: prenotazione senza id cliente, carta non salvata sulla scheda`);
+                    }
+                    if (transaction.metadata?.tokenization_requested !== false) {
+                        await collegaCartaAlleRate(supabase, transaction.booking_id, contractId);
                     }
                 } catch (e) {
                     console.error('[nexi-payment-callback] Carta della rata non salvata (non bloccante):', e);
@@ -1628,6 +1631,14 @@ const handler: Handler = async (event) => {
                         // 09/10/2026: link senza tokenizzazione = nessun token su
                         // Nexi; la carta resta visibile ma non e' addebitabile.
                         ...(transaction.metadata?.tokenization_requested === false ? { nexi_card_non_addebitabile: true } : {}),
+                    }
+
+                    // 11/12/2026: pagamento a rate senza carta = questa carta
+                    // (tokenizzata dal link) diventa la carta delle rate.
+                    if (contractId && transaction.metadata?.tokenization_requested !== false) {
+                        await collegaCartaAlleRate(supabase, booking.id, contractId,
+                            [cardInfo.nexi_card_masked_pan, cardInfo.nexi_card_circuit].filter(Boolean).join(' · ') || undefined)
+                            .catch((e: unknown) => console.warn('[nexi-payment-callback] carta non collegata alle rate:', e));
                     }
 
                     // Also stamp the card info on the nexi_transactions row
