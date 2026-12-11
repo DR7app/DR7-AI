@@ -785,7 +785,14 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   const editFormSnapshotRef = useRef<Record<string, any> | null>(null)
   // 11/12/2026: piano a rate scelto su una prenotazione NUOVA: si crea dopo l'insert.
   const bozzaRateRef = useRef<BozzaPianoRate | null>(null)
-  const impostaBozzaRate = useCallback((b: BozzaPianoRate | null) => { bozzaRateRef.current = b }, [])
+  // 11/12/2026 (direzione): scegliere il pagamento a rate spunta da solo
+  // "Conferma Prenotazione", cosi' al Salva parte anche il contratto di noleggio
+  // (insieme a quello delle rate). Solo quando il piano compare: se l'operatore
+  // poi la toglie, resta tolta.
+  const impostaBozzaRate = useCallback((b: BozzaPianoRate | null) => {
+    if (b && !bozzaRateRef.current) setConfirmBooking(true)
+    bozzaRateRef.current = b
+  }, [])
   // 17/09/2026: la riga intera della prenotazione aperta in modifica.
   // Il salvataggio riparte da TUTTO il suo booking_details (vedi
   // processBookingSubmission): mai piu' una modifica che cancella i dati
