@@ -293,6 +293,7 @@ export const CRON_SORVEGLIATI: CronSorvegliato[] = [
   { funzione: 'check-sdi-statuses-cron',               etichetta: 'Stato fatture allo SDI',          ogniMinuti: 30,    impatto: 'Non si vede piu se una fattura e stata accettata o scartata.' },
   { funzione: 'signature-reminder',                    etichetta: 'Promemoria firma contratti',      ogniMinuti: 30,    impatto: 'I clienti non ricevono il sollecito a firmare.' },
   { funzione: 'process-wallet-auto-recharges-cron',    etichetta: 'Ricariche wallet automatiche',    ogniMinuti: 60,    impatto: 'Le ricariche automatiche del wallet non partono.' },
+  { funzione: 'rate-prelievo-cron',                    etichetta: 'Pagamento a rate',                ogniMinuti: 60,    impatto: 'Le rate non vengono addebitate e i link delle rate non partono.' },
   { funzione: 'weather-alert-cron',                    etichetta: 'Allerta meteo',                   ogniMinuti: 60,    impatto: 'I clienti non ricevono l allerta meteo prima dell uscita.' },
   { funzione: 'send-booking-reminders',                etichetta: 'Promemoria prenotazioni',         ogniMinuti: 120,   impatto: 'I promemoria di ritiro e riconsegna non partono.' },
   { funzione: 'sync-google-reviews-cron',              etichetta: 'Recensioni Google',               ogniMinuti: 180,   impatto: 'Il sito smette di mostrare le recensioni Google piu recenti.' },

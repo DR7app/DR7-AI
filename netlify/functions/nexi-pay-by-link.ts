@@ -55,6 +55,7 @@ const handler: Handler = async (event) => {
             cauzioneId, // 2026-07-18: link INCASSO cauzione — il callback marca Incassata
             customerId, // 2026-08-28: link creato dal tab Clienti (senza prenotazione):
                         // serve al callback per registrare la carta sulla scheda giusta
+            rataId, // 11/12/2026: link di una RATA (paymentPurpose 'rata'): il callback segna quella rata
         } = JSON.parse(event.body || '{}');
         // Interruttore System Control: pagamenti online spenti = nessun nuovo
         // link o checkout Nexi. Callback e addebiti su carta salvata non passano da qui.
@@ -217,6 +218,7 @@ const handler: Handler = async (event) => {
                     type: 'pay_by_link',
                     payment_purpose: paymentPurpose || 'booking',
                     cauzione_id: cauzioneId || null, // 2026-07-18: usato dal callback per marcare Incassata
+                    rata_id: rataId || null, // 11/12/2026: pagamento a rate
                     customer_name: customerName,
                     customer_id: customerId || null,
                     nexi_link_id: nexiLinkId,

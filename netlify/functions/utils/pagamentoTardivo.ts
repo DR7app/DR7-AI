@@ -91,7 +91,8 @@ export function giaSaldataPerScopo(scopo: string, b: PrenotazionePerTardivo): bo
         return voci.length > 0 && !voci.some((v: { paymentStatus?: string }) => VOCE_IN_ATTESA.has(low(v?.paymentStatus)))
     }
 
-    if (scopo === 'booking_topup') {
+    // 11/12/2026: una rata = un pezzo del saldo, come il topup.
+    if (scopo === 'booking_topup' || scopo === 'rata') {
         const totale = Number(b.price_total) || 0
         const pagato = Number(d.amountPaid ?? d.amount_paid ?? b.amount_paid ?? 0) || 0
         return totale > 0 && pagato >= totale - 1

@@ -17,6 +17,7 @@ import {
   LIVELLO_LABELS as METEO_LIVELLO_LABELS, METEO_BUSINESS_LABELS,
 } from '../../../utils/meteoConfig'
 import { mareFormSectionsOff } from './mareFormSections'
+import PianoRateBox from './PianoRateBox'
 import Paginazione from './Paginazione'
 import { isNexiPayByLink, isCreditWallet, isContanti } from '../../../utils/paymentMethodMatchers'
 import { percentualeContanti, totaleConContanti } from '../../../utils/maggiorazioneContanti'
@@ -12755,6 +12756,16 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                 value={formData.currency}
                 onChange={(e) => { const v = e.target.value; setFormData(prev => ({ ...prev, currency: v })) }}
               />
+              {/* 11/12/2026: pagamento a rate (acconto = Importo Pagato, resto a rate).
+                  Solo su una prenotazione gia' salvata: le rate si legano al suo id. */}
+              {editingId && (
+                <PianoRateBox
+                  bookingId={editingId}
+                  customerId={formData.customer_id || null}
+                  totaleEur={parseFloat(String(formData.total_amount || '0').replace(',', '.')) || 0}
+                  pagatoEur={parseFloat(String(formData.amount_paid || '0').replace(',', '.')) || 0}
+                />
+              )}
             </div>
 
             {/* Riepilogo Totale - shows breakdown with delivery/pickup fees + KM packages.

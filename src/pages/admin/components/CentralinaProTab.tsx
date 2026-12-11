@@ -26,6 +26,7 @@ import AlarmInventoryModal from '../../../components/admin/AlarmInventoryModal'
 import AllarmiApertiPanel from '../../../components/admin/AllarmiApertiPanel'
 import { useVehicleAlarm } from '../../../contexts/VehicleAlarmContext'
 import CargosVeicoliSection from './CargosVeicoliSection'
+import PagamentoRateSection from './PagamentoRateSection'
 import NumeroNoCauzioneSection from './NumeroNoCauzioneSection'
 import NumeriScadenzeVeicoliSection from './NumeriScadenzeVeicoliSection'
 import CauzioneScadenzaConfig, { type CauzioneScadenzaHandle } from './CauzioneScadenzaConfig'
@@ -78,7 +79,7 @@ type VehicleRevenueTarget = {
 }
 
 type VistaAllarmi = 'aperti' | 'config'
-type SectionId = 'categorie-fascia' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'p8' | 'p9' | 'p10' | 'p11' | 'p12' | 'catalogo' | 'status-clienti' | 'autisti' | 'allarmi' | 'contratto-modifica' | 'calendario-giornaliero' | 'gestione-multe' | 'gestione-mail-pec' | 'meteo' | 'sito' | 'gestione-otp' | 'fidelity-lavaggio' | 'emtn' | 'cargos'
+type SectionId = 'categorie-fascia' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'p8' | 'p9' | 'p10' | 'p11' | 'p12' | 'catalogo' | 'status-clienti' | 'autisti' | 'allarmi' | 'contratto-modifica' | 'calendario-giornaliero' | 'gestione-multe' | 'gestione-mail-pec' | 'meteo' | 'sito' | 'gestione-otp' | 'fidelity-lavaggio' | 'emtn' | 'cargos' | 'pagamento-rate'
 
 // Days of the week for opening-hours configs (lavaggio, future noleggio).
 type DayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
@@ -128,6 +129,7 @@ export const SECTIONS: { id: SectionId; title: string }[] = [
   { id: 'fidelity-lavaggio', title: 'Fidelity Lavaggio' },
   { id: 'emtn', title: 'EMTN' },
   { id: 'cargos', title: 'Cargos' },
+  { id: 'pagamento-rate', title: 'Pagamento a rate' },
   { id: 'meteo', title: 'Allerta Meteo' },
   { id: 'p12', title: 'Orari' },
   { id: 'calendario-giornaliero', title: 'Calendario Giornaliero' },
@@ -2793,6 +2795,14 @@ export default function CentralinaProTab() {
               <>
                 <GlobaleBadge cosa="I veicoli comunicati a CARGOS" />
                 <CargosVeicoliSection readOnly={isCauzioniViewOnly} />
+              </>
+            )}
+            {/* 11/12/2026: regole del pagamento a rate. Globali (riga 'main'),
+                salvataggio proprio come EMTN. */}
+            {section === 'pagamento-rate' && (
+              <>
+                <GlobaleBadge cosa="Il pagamento a rate" />
+                <PagamentoRateSection readOnly={isCauzioniViewOnly} />
               </>
             )}
             {section === 'emtn' && (

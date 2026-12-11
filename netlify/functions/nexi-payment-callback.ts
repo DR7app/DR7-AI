@@ -1,6 +1,7 @@
 import { getCorsOrigin } from './cors-headers'
 import { Handler } from '@netlify/functions';
 import { scopoPagamento } from './utils/scopoPagamento';
+import { registraRataPagata } from './utils/rate';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { detectCardType, logCardAttempt, voidNexiTransaction, cancelBooking, notifyPrepaidBlocked } from './prepaid-card-guard';
@@ -501,6 +502,31 @@ const handler: Handler = async (event) => {
                 }
             }
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'cauzione_incassata' : 'cauzione_payment_failed' }) };
+        }
+
+        // ── RATA DI UN PAGAMENTO A RATE (11/12/2026) ──────────────────────
+        // Pagata: rata segnata, importo pagato della prenotazione aggiornato e
+        // fattura della sola rata (utils/rate.ts). Rifiutata: niente link di
+        // ripresa da qui, il nuovo link lo manda rate-prelievo-cron il giorno
+        // dopo. In ogni caso si esce: una rata non e' mai il saldo del noleggio.
+        if (paymentPurpose === 'rata') {
+            const rataIdCb = transaction.metadata?.rata_id;
+            if (isSuccess && rataIdCb) {
+                try {
+                    const segnata = await registraRataPagata(supabase, rataIdCb, { orderId, con: 'link' });
+                    if (!segnata) {
+                        console.warn(`[nexi-payment-callback] Rata ${rataIdCb} gia' pagata o annullata — ordine ${orderId}`);
+                        await allarmePagamentoTardivo({
+                            bookingId: transaction.booking_id, orderId, importoEur: transaction.amount_cents / 100,
+                            cliente: transaction.metadata?.customer_name || transaction.customer_email || 'N/A', veicolo: '',
+                            nota: "Rata pagata col link ma risultava gia' pagata o annullata. Possibile doppio incasso: verificare e rimborsare a mano.",
+                        });
+                    }
+                } catch (e) {
+                    console.error('[nexi-payment-callback] Rata non registrata:', e);
+                }
+            }
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'rata_pagata' : 'rata_rifiutata' }) };
         }
 
         // ── AUTO-RESEND FRESH PAY-BY-LINK ON PAYMENT REFUSAL ───────────────
