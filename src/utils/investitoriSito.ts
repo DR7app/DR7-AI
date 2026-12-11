@@ -66,28 +66,32 @@ function schedeAzionisti(investitori: InvestitorePerSito[], prima: SchedaAzionis
             const societa = i.tipo === 'societa'
             const pubblico = i.pubblicazione_nome === 'autorizzato'
             const id = idScheda(i.id)
-            // 09/10/2026 (direzione): l'importo si vede sempre, anche sulle
-            // schede riservate (senza nome ma col montante investito).
-            const euroIt = `${Math.round(i.totale).toLocaleString('it-IT')} €`
-            const euroEn = `€${Math.round(i.totale).toLocaleString('en-US')}`
+            // 11/12/2026 (direzione): niente importi sulle schede. Prima ogni
+            // apertura della tab Investitori riscriveva "Investitore privato ·
+            // 4950 €" sopra quello che si era tolto in Sito > Investitori.
+            // Ora: testo SENZA cifre, e quello scritto a mano nel CMS resta
+            // (si rigenera solo se vuoto o se contiene ancora un importo).
+            const prec = precedenti.get(id)
+            const tiene = (v: string | undefined) => typeof v === 'string' && v.trim() !== '' && !/€|\d[\d.,]*\s*(eur|euro)\b/i.test(v)
             const scheda: SchedaAzionista = pubblico
                 ? {
                     id,
                     nome: i.nome.trim(),
-                    ruolo_it: `${societa ? 'Società' : 'Investitore privato'} · ${euroIt}`,
-                    ruolo_en: `${societa ? 'Company' : 'Private investor'} · ${euroEn}`,
-                    da_it: `Azionista dal ${i.anno}`,
-                    da_en: `Shareholder since ${i.anno}`,
+                    ruolo_it: tiene(prec?.ruolo_it) ? prec!.ruolo_it : (societa ? 'Società' : 'Investitore privato'),
+                    ruolo_en: tiene(prec?.ruolo_en) ? prec!.ruolo_en : (societa ? 'Company' : 'Private investor'),
+                    da_it: prec?.da_it?.trim() ? prec.da_it : `Azionista dal ${i.anno}`,
+                    da_en: prec?.da_en?.trim() ? prec.da_en : `Shareholder since ${i.anno}`,
                     // La foto caricata nel CMS resta.
-                    foto: precedenti.get(id)?.foto || '',
+                    foto: prec?.foto || '',
                 }
                 : {
                     id,
                     // Vuoto = il sito scrive "Investitore privato" col lucchetto.
                     nome: societa ? 'Società privata' : '',
-                    ruolo_it: euroIt, ruolo_en: euroEn,
-                    da_it: `Azionista dal ${i.anno}`,
-                    da_en: `Shareholder since ${i.anno}`,
+                    ruolo_it: tiene(prec?.ruolo_it) ? prec!.ruolo_it : '',
+                    ruolo_en: tiene(prec?.ruolo_en) ? prec!.ruolo_en : '',
+                    da_it: prec?.da_it?.trim() ? prec.da_it : `Azionista dal ${i.anno}`,
+                    da_en: prec?.da_en?.trim() ? prec.da_en : `Shareholder since ${i.anno}`,
                     foto: '',
                     riservato: true,
                 }

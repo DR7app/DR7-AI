@@ -3088,8 +3088,8 @@ export const INITIAL_INVESTITORI: InvestitoriCopy = {
   ir_azionisti_testo_it: 'Chi crede nel nostro progetto e ne condivide la visione di lungo periodo.',
   ir_azionisti_testo_en: 'Those who believe in our project and share its long-term vision.',
   ir_azionisti: [
-    { id: 'privato-1', nome: 'Andrea Onano', ruolo_it: 'Investitore privato · 4.950 €', ruolo_en: 'Private investor · €4,950', da_it: 'Azionista dal 2026', da_en: 'Shareholder since 2026', foto: '' },
-    { id: 'societa-privata-1', nome: 'Società privata', ruolo_it: '200.000 €', ruolo_en: '€200,000', da_it: 'Azionista dal 2026', da_en: 'Shareholder since 2026', foto: '', riservato: true },
+    { id: 'privato-1', nome: 'Andrea Onano', ruolo_it: 'Investitore privato', ruolo_en: 'Private investor', da_it: 'Azionista dal 2026', da_en: 'Shareholder since 2026', foto: '' },
+    { id: 'societa-privata-1', nome: 'Società privata', ruolo_it: '', ruolo_en: '', da_it: 'Azionista dal 2026', da_en: 'Shareholder since 2026', foto: '', riservato: true },
   ],
   ir_privati_eyebrow_it: 'Investitori', ir_privati_eyebrow_en: 'Investors',
   ir_privati_titolo_it: '2 investitori', ir_privati_titolo_en: '2 investors',
