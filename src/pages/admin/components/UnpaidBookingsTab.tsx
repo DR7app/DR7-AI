@@ -20,6 +20,7 @@ import { isCreditWallet as isMetodoCreditWallet } from '../../../utils/paymentMe
 import { leggiMovimentoWallet } from '../../../utils/walletCliente'
 import MoneyInput from '../../../components/MoneyInput'
 import GestisciMenu from './GestisciMenu'
+import RateNonPagate from './RateNonPagate'
 import BarraRicerca from '../../../components/admin/BarraRicerca'
 import { corrispondeRicerca } from '../../../utils/ricerca'
 import { nettoVoce, giaFatturato, daFatturare } from '../../../utils/fatturazioneVoci'
@@ -3785,6 +3786,9 @@ export default function UnpaidBookingsTab() {
           </div>
         </div>
       </div>
+
+      {/* 15/12/2026 (direzione): rate scadute e non pagate. */}
+      <RateNonPagate aggiorna={bookings} />
 
       {/* KPI Cards + AI Insights — su lg sta tutto in una riga: 5 KPI a
           sinistra (col 1-5 di 7) + pannello AI Insights a destra (col 6-7).

@@ -1623,7 +1623,7 @@ export default function ReportClienteModal({ customerId, onClose }: ReportClient
               {/* 11/12/2026 (direzione): pagamento a rate (pratica, rate, Cambia
                   carta) e prevendite del cliente, qui nella Scheda. */}
               <Suspense fallback={null}>
-                <RateClienteSezione customerId={customer.id} />
+                <RateClienteSezione customerId={customer.id} userId={customer.user_id} />
                 <PrevenditeClienteSezione ids={[customer.id, customer.user_id]} email={customer.email} />
               </Suspense>
 

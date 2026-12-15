@@ -46,6 +46,7 @@ const CalendarTab = lazyWithRetry(() => import('./components/CalendarTab'))
 const CarWashBookingsTab = lazyWithRetry(() => import('./components/CarWashBookingsTab'))
 const CarWashCalendarTab = lazyWithRetry(() => import('./components/CarWashCalendarTab'))
 const UnpaidBookingsTab = lazyWithRetry(() => import('./components/UnpaidBookingsTab'))
+const RateTab = lazyWithRetry(() => import('./components/RateTab'))
 const MessaggiSistemaProTab = lazyWithRetry(() => import('./components/MessaggiSistemaProTab'))
 const CampagnaMarketingTab = lazyWithRetry(() => import('./components/CampagnaMarketingTab'))
 const SocialLinksTab = lazyWithRetry(() => import('./components/SocialLinksTab'))
@@ -102,7 +103,7 @@ const GpsKeylessTab = lazyWithRetry(() => import('./components/GpsKeylessTab'))
 // una rotella. Con il precarico al passaggio del mouse quasi non si vede.
 const TabLoader = () => <ScheletroPagina card={4} righe={8} />
 
-type TabType = 'reservations' | 'report-preventivi' | 'customers' | 'vehicles' | 'calendar' | 'cauzioni' | 'carwash' | 'carwash-calendar' | 'carwash-catalog' |'fattura' | 'contratto' | 'unpaid' | 'marketing-pro' | 'campagna-marketing' | 'social-links' | 'reviews' | 'magazzino' | 'scanner' | 'nexi' | 'birthdays' | 'scadenze' | 'reports' | 'bulk-import' | 'referral' | 'gestione-danni' | 'gestione-multe' | 'gps-keyless' | 'codice-sconto' | 'prevendite' | 'prevendite-vendute' | 'prevendite-popup' | 'marketing-wallet' | 'report-noleggio' | 'report-lavaggio' | 'report-clienti' | 'report-autisti' | 'report-penali-danni' | 'customer-wallet' | 'cargos' | 'trustera' | 'emtn' | 'operatori' | 'rilevazione-orari' | 'dashboard-kpi' | 'revenue-pricing' | 'site-users' | 'centralina-pro' | 'gestione-otp' | 'verifica-documenti' | 'fornitori' | 'report-traffic' | 'report-gmb' | 'sito' | 'mare-bookings' | 'mare-calendar' | 'mare-catalog' | 'mare-tours' | 'mare-preventivi' | 'aria-bookings' | 'aria-calendar' | 'aria-catalog' | 'aria-tours' | 'aria-preventivi' | 'aria-movimenti' | 'stay-bookings' | 'stay-calendar' | 'stay-catalog' | 'stay-tours' | 'stay-preventivi' | 'mare-contratti' | 'aria-contratti' | 'stay-contratti' | 'mare-uscite' | 'aria-uscite' | 'stay-uscite' | 'lavaggio-uscite' | 'lavaggio-preventivi' | 'report-mare' | 'report-aria' | 'report-stay' | 'terra-tours' | 'immondizia' | 'ticket' | 'terra-catalog' | 'mare-danni' | 'mare-multe' | 'mare-gps' | 'aria-danni' | 'aria-multe' | 'aria-gps' | 'stay-danni' | 'stay-multe' | 'stay-gps' | 'magazzino-generale' | 'magazzino-terra' | 'magazzino-mare' | 'magazzino-aria' | 'magazzino-stay' | 'magazzino-lavaggio' | 'multe-terra' | 'multe-lavaggio' | 'interruttori' | 'acconti' | 'investitori' | 'report-investitori' | 'system-control'
+type TabType = 'reservations' | 'report-preventivi' | 'customers' | 'vehicles' | 'calendar' | 'cauzioni' | 'carwash' | 'carwash-calendar' | 'carwash-catalog' |'fattura' | 'contratto' | 'unpaid' | 'marketing-pro' | 'campagna-marketing' | 'social-links' | 'reviews' | 'magazzino' | 'scanner' | 'nexi' | 'birthdays' | 'scadenze' | 'reports' | 'bulk-import' | 'referral' | 'gestione-danni' | 'gestione-multe' | 'gps-keyless' | 'codice-sconto' | 'prevendite' | 'prevendite-vendute' | 'prevendite-popup' | 'marketing-wallet' | 'report-noleggio' | 'report-lavaggio' | 'report-clienti' | 'report-autisti' | 'report-penali-danni' | 'customer-wallet' | 'cargos' | 'trustera' | 'emtn' | 'operatori' | 'rilevazione-orari' | 'dashboard-kpi' | 'revenue-pricing' | 'site-users' | 'centralina-pro' | 'gestione-otp' | 'verifica-documenti' | 'fornitori' | 'report-traffic' | 'report-gmb' | 'sito' | 'mare-bookings' | 'mare-calendar' | 'mare-catalog' | 'mare-tours' | 'mare-preventivi' | 'aria-bookings' | 'aria-calendar' | 'aria-catalog' | 'aria-tours' | 'aria-preventivi' | 'aria-movimenti' | 'stay-bookings' | 'stay-calendar' | 'stay-catalog' | 'stay-tours' | 'stay-preventivi' | 'mare-contratti' | 'aria-contratti' | 'stay-contratti' | 'mare-uscite' | 'aria-uscite' | 'stay-uscite' | 'lavaggio-uscite' | 'lavaggio-preventivi' | 'report-mare' | 'report-aria' | 'report-stay' | 'terra-tours' | 'immondizia' | 'ticket' | 'terra-catalog' | 'mare-danni' | 'mare-multe' | 'mare-gps' | 'aria-danni' | 'aria-multe' | 'aria-gps' | 'stay-danni' | 'stay-multe' | 'stay-gps' | 'magazzino-generale' | 'magazzino-terra' | 'magazzino-mare' | 'magazzino-aria' | 'magazzino-stay' | 'magazzino-lavaggio' | 'multe-terra' | 'multe-lavaggio' | 'interruttori' | 'acconti' | 'investitori' | 'report-investitori' | 'system-control' | 'rate'
 
 /**
  * Chunk di ogni tab, per poterlo scaricare PRIMA del clic.
@@ -119,6 +120,7 @@ const CHUNK_TAB: Partial<Record<TabType, { preload: () => void }>> = {
   'carwash-calendar': CarWashCalendarTab,
   'report-preventivi': ReportPreventiviTab,
   'unpaid': UnpaidBookingsTab,
+  'rate': RateTab,
   'customers': CustomersTab,
   'customer-wallet': CustomerWalletTab,
   'site-users': SiteUsersTab,
@@ -493,7 +495,7 @@ export default function AdminDashboard() {
   // vede solo quella sotto-tab (OperatoriTab).
   // 06/10/2026: Report > Investitori legge gli stessi dati riservati della tab
   // Investitori: stessa spunta, stessa RLS (dr7_puo_vedere_investitori).
-  const hasPermission = (tab: string) => hasTabPermission(tab) || (tab === 'operatori' && hasTabPermission('acconti')) || (tab === 'report-investitori' && hasTabPermission('investitori'))
+  const hasPermission = (tab: string) => hasTabPermission(tab) || (tab === 'operatori' && hasTabPermission('acconti')) || (tab === 'report-investitori' && hasTabPermission('investitori')) || (tab === 'rate' && hasTabPermission('unpaid'))
   const isTabRestricted = (tab: TabType) => !hasPermission(tab)
   // Scarica PDF / Excel: solo amministratori (superadmin, direzione, developer).
   const puoEsportare = adminRole === 'superadmin' || hasRole('direzione') || hasRole('developer')
@@ -900,6 +902,8 @@ export default function AdminDashboard() {
     // Chiamate, Chat GPT, Aruba) si reintroducono qui.
     { name: 'Amministrazione', tabs: [
       { tab: 'unpaid', label: 'In attesa di pagamento' },
+      // 15/12/2026 (direzione): tutte le rate di tutti i clienti. Stessa spunta di In attesa di pagamento.
+      { tab: 'rate', label: 'Pagamenti a rate' },
       // 24/08 (direzione): le Multe stanno in Amministrazione con UNA voce
       // sola; i business sono sotto-schede dentro la tab, altrimenti cinque
       // righe di menu seppelliscono "In attesa di pagamento".
@@ -1052,6 +1056,7 @@ export default function AdminDashboard() {
     'magazzino': 'Ricambi per Veicolo',
     'gps-keyless': 'GPS Flotta',
     'unpaid': 'In attesa di pagamento',
+    'rate': 'Pagamenti a rate',
     'customers': 'Lead',
     'birthdays': 'Compleanni',
     'reviews': 'Recensioni',
@@ -1724,6 +1729,7 @@ export default function AdminDashboard() {
           )}
           {activeTab === 'report-preventivi' && <ReportPreventiviTab />}
           {activeTab === 'unpaid' && (isTabRestricted('unpaid') ? <PlaceholderTab title="Accesso non autorizzato" /> : <UnpaidBookingsTab />)}
+          {activeTab === 'rate' && (isTabRestricted('rate') ? <PlaceholderTab title="Accesso non autorizzato" /> : <RateTab />)}
           {activeTab === 'customers' && <CustomersTab />}
           {activeTab === 'customer-wallet' && <CustomerWalletTab />}
           {activeTab === 'site-users' && <SiteUsersTab />}
