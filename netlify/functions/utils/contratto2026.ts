@@ -55,7 +55,7 @@ export function campi2026(d: Dati2026): { testi: Record<string, string>; spunte:
   const testi: Record<string, string> = {
     VehicleValue: valore > 0 ? importoIt(valore) : '',
     RentalPrice: d.prezzoCents != null && Number.isFinite(d.prezzoCents) ? importoIt(d.prezzoCents / 100) : '',
-    PaymentMethod: [d.nRate > 0 ? `A rate (${d.nRate})` : '', d.sepa ? 'addebito su conto' : d.metodo].filter(Boolean).join(' - '),
+    PaymentMethod: [d.nRate > 0 ? `A rate (${d.nRate})` : '', d.sepa ? 'addebito su conto' : d.nRate > 0 && /^a rate$/i.test(d.metodo.trim()) ? 'addebito su carta' : d.metodo].filter(Boolean).join(' - '),
     SepaMandateRef: d.sepa?.riferimento || '',
     SepaCreditorName: d.sepa ? d.locatore : '',
     SepaDebtorName: d.sepa ? (altroTitolare ? d.sepa.titolare : d.cliente.nome) : '',

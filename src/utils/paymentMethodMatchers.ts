@@ -93,3 +93,21 @@ export function isContanti(paymentMethod: string | null | undefined): boolean {
   if (!n) return false
   return n.includes('contant')
 }
+
+/**
+ * Prenotazione con un piano a rate (15/12/2026, direzione): il metodo si mette
+ * da solo quando si compila il piano, cosi' al cliente non parte piu' il link
+ * per il totale. E' il testo salvato in `bookings.payment_method`.
+ */
+export const METODO_A_RATE = 'A rate'
+
+export function isARate(paymentMethod: string | null | undefined): boolean {
+  const n = normalize(paymentMethod)
+  return n === 'a rate' || n === 'pagamento a rate' || n === 'rate'
+}
+
+/** Metodo di una prenotazione con le rate. Il Credit Wallet resta: il database
+ *  preleva (o restituisce) l'acconto proprio in base a quel metodo. */
+export function metodoConRate(paymentMethod: string | null | undefined): string {
+  return isCreditWallet(paymentMethod) ? String(paymentMethod) : METODO_A_RATE
+}

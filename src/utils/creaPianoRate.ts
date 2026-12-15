@@ -17,6 +17,7 @@
 import { supabase } from '../supabaseClient'
 import { authFetch } from './authFetch'
 import { colonnaAssente, colonneIban, erroreIban, type DatiIban } from './ibanRate'
+import { metodoConRate } from './paymentMethodMatchers'
 import type { Frequenza, RataCalcolata } from './pianoRate'
 
 export interface BozzaPianoRate {
@@ -56,7 +57,7 @@ export async function creaPianoRate(bookingId: string, bozza: BozzaPianoRate, nu
   // 11/12/2026 (direzione): UNA pratica per cliente. Il cliente e' quello della
   // prenotazione (mai per nome o email): se ha gia' una pratica, il piano nuovo
   // prende lo stesso numero; se no il database da' il prossimo.
-  const { data: pren } = await supabase.from('bookings').select('booking_details').eq('id', bookingId).maybeSingle()
+  const { data: pren } = await supabase.from('bookings').select('booking_details, payment_method').eq('id', bookingId).maybeSingle()
   const bd = (pren?.booking_details || {}) as Record<string, any>
   const idCliente = String(bd.customer?.customerId || bd.customer?.id || bd.customer_id || '')
   const customerId = /^[0-9a-f-]{36}$/i.test(idCliente) ? idCliente : null
@@ -110,6 +111,13 @@ export async function creaPianoRate(bookingId: string, bozza: BozzaPianoRate, nu
   if (eRate) {
     if (pianoId) await supabase.from('booking_rate_piani').delete().eq('id', pianoId)
     throw eRate
+  }
+
+  // Con le rate il metodo e' "A rate": niente piu' link per il totale.
+  const metodo = metodoConRate(pren?.payment_method)
+  if (pren && metodo !== pren.payment_method) {
+    const { error: eMetodo } = await supabase.from('bookings').update({ payment_method: metodo }).eq('id', bookingId)
+    if (eMetodo) console.warn('[rate] metodo di pagamento non aggiornato:', eMetodo.message)
   }
 
   let firmaInviata = false

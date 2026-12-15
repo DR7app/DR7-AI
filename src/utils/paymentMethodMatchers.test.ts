@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isCreditWallet, isWalletOrGift, isNexiPayByLink, isCartaPunti } from './paymentMethodMatchers'
+import { isCreditWallet, isWalletOrGift, isNexiPayByLink, isCartaPunti, isARate, isContanti, metodoConRate, METODO_A_RATE } from './paymentMethodMatchers'
 
 /**
  * isCreditWallet decide se una prenotazione preleva denaro dal saldo del
@@ -39,5 +39,17 @@ describe('isCreditWallet', () => {
     expect(isCreditWallet('Nexi - Pay by Link')).toBe(false)
     expect(isCartaPunti('Carta Punti')).toBe(true)
     expect(isCreditWallet('Carta Punti')).toBe(false)
+  })
+})
+
+describe('A rate', () => {
+  it('sostituisce il metodo, tranne il Credit Wallet', () => {
+    for (const m of ['Contanti', 'Nexi - Pay by Link', 'Carta di credito o debito', '', null, 'A rate']) expect(metodoConRate(m)).toBe('A rate')
+    expect(metodoConRate('Credit Wallet')).toBe('Credit Wallet')
+  })
+  it('non fa partire link, maggiorazione contanti o prelievi dal wallet', () => {
+    expect(isARate(METODO_A_RATE)).toBe(true)
+    expect(isARate('Carta di credito')).toBe(false)
+    for (const f of [isNexiPayByLink, isContanti, isCreditWallet, isWalletOrGift, isCartaPunti]) expect(f(METODO_A_RATE)).toBe(false)
   })
 })

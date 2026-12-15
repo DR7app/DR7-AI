@@ -26,7 +26,7 @@ import { soloRca } from '../../../utils/clausolaKasko'
 import { intestatarioEIlCliente, postoGarante, proprietarioNelGarante, senzaGarante, type DatiLibretto } from '../../../utils/libretto'
 import CaricaLibretto from './CaricaLibretto'
 import Paginazione from './Paginazione'
-import { isNexiPayByLink, isCreditWallet, isContanti } from '../../../utils/paymentMethodMatchers'
+import { isNexiPayByLink, isCreditWallet, isContanti, isARate, metodoConRate, METODO_A_RATE } from '../../../utils/paymentMethodMatchers'
 import { percentualeContanti, totaleConContanti } from '../../../utils/maggiorazioneContanti'
 import { giorniDiAddebito } from '../../../utils/giorniAddebito'
 import { leggiSaldoWallet, leggiMovimentoWallet, importoDovutoWallet, formattaEuro, type SaldoWallet } from '../../../utils/walletCliente'
@@ -791,6 +791,10 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   const editFormSnapshotRef = useRef<Record<string, any> | null>(null)
   // 11/12/2026: piano a rate scelto su una prenotazione NUOVA: si crea dopo l'insert.
   const bozzaRateRef = useRef<BozzaPianoRate | null>(null)
+  /** Metodo scelto prima di compilare le rate: e' quello con cui e' entrato l'acconto. */
+  const metodoPrimaDelleRateRef = useRef<string>('')
+  /** Link di firma in attesa: il contratto non c'e' ancora (dati cliente da completare). */
+  const firmaDaInviareRef = useRef<{ bookingId: string; resign: boolean; immediato: boolean } | null>(null)
   // 11/12/2026 (direzione): "Rinvia tokenizzazione" nel menu Gestisci delle
   // prenotazioni con un piano a rate attivo. booking_id -> id del piano.
   const [pianiRateAttivi, setPianiRateAttivi] = useState<Record<string, string>>({})
@@ -819,7 +823,17 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   // (insieme a quello delle rate). Solo quando il piano compare: se l'operatore
   // poi la toglie, resta tolta.
   const impostaBozzaRate = useCallback((b: BozzaPianoRate | null) => {
-    if (b && !bozzaRateRef.current) setConfirmBooking(true)
+    if (b && !bozzaRateRef.current) {
+      setConfirmBooking(true)
+      // 15/12/2026 (direzione): compilate le rate, il metodo diventa da solo
+      // "A rate". Prima restava "Nexi - Pay by Link" e partiva il link del totale.
+      setFormData(prev => {
+        const metodo = metodoConRate(prev.payment_method)
+        if (metodo === prev.payment_method) return prev
+        metodoPrimaDelleRateRef.current = prev.payment_method
+        return { ...prev, payment_method: metodo }
+      })
+    }
     bozzaRateRef.current = b
   }, [])
   // 17/09/2026: la riga intera della prenotazione aperta in modifica.
@@ -4172,6 +4186,38 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   // riconduce il contratto (ristampa la firma sulle nuove date + invio WhatsApp del
   // firmato) invece di invalidarla. Ritorna { reconducted } così il chiamante sa se
   // deve ancora mandare il link di firma. Vedi handleConfirmExtend / handleResendContract.
+  /** Link di firma del contratto di noleggio. Ritorna false se non e' partito. */
+  async function inviaLinkFirma(contractId: string, bookingId: string, opts: { resign?: boolean; immediato?: boolean }): Promise<{ ok: boolean; programmato?: boolean; message?: string; errore?: string }> {
+    const res = await fetch('/.netlify/functions/signature-init', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contractId, bookingId, ...(opts.resign ? { resign: true } : {}), ...(opts.immediato ? { immediato: true } : {}) }),
+    })
+    const out = await res.json().catch(() => ({} as { programmato?: boolean; message?: string; error?: string }))
+    return res.ok
+      ? { ok: true, programmato: !!out.programmato, message: out.message }
+      : { ok: false, errore: out.error || `HTTP ${res.status}` }
+  }
+
+  /** Il contratto e' nato dopo il Salva (dati completati nel popup): ora parte la firma. */
+  async function inviaFirmaInAttesa(bookingId: string, ricondotto: boolean) {
+    const attesa = firmaDaInviareRef.current
+    if (!attesa || attesa.bookingId !== bookingId) return
+    firmaDaInviareRef.current = null
+    if (ricondotto) return // gia' firmato e gia' inviato da generate-contract
+    try {
+      const { data: c } = await supabase.from('contracts').select('id')
+        .eq('booking_id', bookingId).order('created_at', { ascending: false }).limit(1).maybeSingle()
+      const esito = c?.id
+        ? await inviaLinkFirma(c.id, bookingId, attesa)
+        : { ok: false, errore: 'contratto non trovato' }
+      if (!esito.ok) toast.error(`Link firma non inviato: ${esito.errore}`, { duration: 8000 })
+      else toast.success(esito.programmato ? (esito.message || 'Invio del contratto programmato') : 'Contratto di noleggio inviato per firma', { duration: 6000 })
+    } catch (e) {
+      toast.error('Link firma non inviato: ' + ((e as Error).message || 'errore di rete'), { duration: 8000 })
+    }
+  }
+
   async function handleGenerateContract(booking: Booking, auto?: boolean, opts?: { reconduct?: boolean; resign?: boolean; ignoraDatiMancanti?: boolean }) {
     logger.log('[ReservationsTab] 🖱️ Generating contract for booking:', booking.id)
     if (!booking.id) {
@@ -4207,7 +4253,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     // punto e richiede approvazione direzione.
     if (missing.includes('__limitation_override_requested__')) {
       toast('Richiesta OTP aperta — controlla il modal di approvazione direzione', { duration: 10000, icon: 'WARN' })
-      return
+      return { reconducted: false, signed: false, inAttesa: true }
     }
 
     if (missing.length > 0 && !opts?.ignoraDatiMancanti) {
@@ -4247,7 +4293,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
         setCurrentValidationBooking(booking)
         setEditModalOpen(true)
         toast('Questa prenotazione non ha una scheda cliente: compilala e il contratto riparte', { duration: 8000 })
-        return
+        return { reconducted: false, signed: false, inAttesa: true }
       }
       setMissingFields(missing)
       setTempCustomerData(datiCliente)
@@ -4255,7 +4301,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       setValidationContext('contract')
       setContrattoDaGenerareComunque({ booking, opts })
       setShowMissingDataModal(true)
-      return
+      return { reconducted: false, signed: false, inAttesa: true }
     }
 
     setGeneratingContract(true)
@@ -4295,7 +4341,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
         setContrattoDaGenerareComunque({ booking, opts })
         setShowMissingDataModal(true)
         setGeneratingContract(false)
-        return
+        return { reconducted: false, signed: false, inAttesa: true }
       }
 
       if (!response.ok) {
@@ -4326,7 +4372,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
 
       // Reload data to show the contract link in the UI
       await loadData()
-      return { reconducted: wasReconducted, signed: !!data.signed }
+      if (data.url) await inviaFirmaInAttesa(booking.id, wasReconducted)
+      return { reconducted: wasReconducted, signed: !!data.signed, inAttesa: false }
     } catch (error: unknown) {
       const _errMsg = error instanceof Error ? error.message : String(error)
       console.error('Error generating contract:', error)
@@ -5288,7 +5335,11 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       dropoff_location: dropoffLoc,
       status: booking.status,
       payment_status: booking.payment_status || 'paid',
-      payment_method: booking.payment_method || 'Contanti',
+      // Piano a rate gia' attivo su una prenotazione rimasta "Pay by Link": al
+      // Salva partirebbe il link di tutto il residuo.
+      payment_method: pianiRateAttivi[booking.id] && isNexiPayByLink(booking.payment_method)
+        ? METODO_A_RATE
+        : (booking.payment_method || 'Contanti'),
       // Track conferma state at load so the save handler can detect
       // a pending->paid transition on an already-confirmed booking and
       // skip the duplicate "Conferma Noleggio" send (the customer already
@@ -7804,6 +7855,9 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
               extension_history: settledExtensionHistory,
             }
           })() : {}),
+          // 15/12/2026: con le rate il metodo e' "A rate"; qui resta come e' entrato l'acconto.
+          ...(isARate(formData.payment_method) && metodoPrimaDelleRateRef.current && eurToCents(formData.amount_paid || '0') > 0
+            ? { metodo_acconto: metodoPrimaDelleRateRef.current } : {}),
           // 17/09/2026: traccia dell'autorizzazione del cliente al prelievo wallet.
           ...(isCreditWallet(formData.payment_method) && autorizzazioneWalletRef.current
             && autorizzazioneWalletRef.current.customerId === formData.customer_id
@@ -8295,6 +8349,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       // 11/12/2026: anche in MODIFICA. Prima il piano compilato nel riquadro
       // nasceva solo col tasto "Crea X rate": col Salva non partiva nulla.
       const idPerRate = editingId || insertedBooking?.id
+      const pianoNuovo = !!bozzaRateRef.current
       if (idPerRate && bozzaRateRef.current) {
         const bozzaRate = bozzaRateRef.current
         bozzaRateRef.current = null
@@ -9073,9 +9128,12 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       }
 
       let contractReconducted = false
+      let contrattoInAttesa = false
+      firmaDaInviareRef.current = null
       try {
         const genRes = await handleGenerateContract(insertedBooking, true, { reconduct: reconductThisSave, resign: azioneContratto.rifirma })
         contractReconducted = !!genRes?.reconducted
+        contrattoInAttesa = !!genRes?.inAttesa
         logger.log('[Auto-Gen] ✅ Contract generated successfully', contractReconducted ? '(ricondotto — nessuna nuova firma)' : '')
       } catch (err) {
         console.error('[Auto-Gen] ⚠️ Failed to generate contract:', err)
@@ -9446,11 +9504,18 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
         && (
           !!editingId                        // qualsiasi modifica → invia sempre il contratto aggiornato
           || currentlyPaid || confirmBooking // nuove: solo se pagata o confermata
+          || pianoNuovo                      // 15/12/2026: a rate = il noleggio va firmato insieme all'autorizzazione
         )
       if (contractReconducted) {
         toast.success('Contratto ricondotto e inviato al cliente — già firmato, nessuna nuova firma richiesta', { duration: 6000 })
       }
-      if (shouldSendSigningLink) {
+      if (shouldSendSigningLink && contrattoInAttesa) {
+        // 15/12/2026: mancano dati del cliente, il contratto nasce dal popup.
+        // Prima il link di firma qui si perdeva in silenzio (o partiva quello
+        // vecchio): al cliente arrivava solo l'autorizzazione delle rate.
+        firmaDaInviareRef.current = { bookingId: insertedBooking.id, resign: azioneContratto.rifirma, immediato: pianoNuovo }
+        toast('Contratto di noleggio NON ancora inviato: completa i dati del cliente (o "Genera comunque") e il link di firma parte da solo.', { duration: 12000, icon: '!' })
+      } else if (shouldSendSigningLink) {
         try {
           // Fetch the contract that was just generated for this booking
           const { data: contractForSig } = await supabase
@@ -9463,18 +9528,13 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
 
           if (contractForSig?.id && contractForSig?.pdf_url) {
             logger.log('[Auto-Gen] Sending contract for signature via WhatsApp:', contractForSig.id)
-            const sigRes = await fetch('/.netlify/functions/signature-init', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              // Rifirma decisa da Contratto & Modifiche: il link deve ripartire
-              // per TUTTI i firmatari (cliente, 2o guidatore, garante,
-              // fideiussori), non solo per chi non risulta gia' firmato.
-              body: JSON.stringify({ contractId: contractForSig.id, bookingId: insertedBooking.id, ...(azioneContratto.rifirma ? { resign: true } : {}) })
-            })
-            const sigOk = sigRes.ok ? await sigRes.clone().json().catch(() => ({} as { programmato?: boolean; message?: string })) : null
-            if (sigOk?.programmato) {
+            // Rifirma decisa da Contratto & Modifiche: il link deve ripartire
+            // per TUTTI i firmatari (cliente, 2o guidatore, garante,
+            // fideiussori), non solo per chi non risulta gia' firmato.
+            const sigRes = await inviaLinkFirma(contractForSig.id, insertedBooking.id, { resign: azioneContratto.rifirma, immediato: pianoNuovo })
+            if (sigRes.programmato) {
               // Centralina Pro > Invio contratto: il link partira' piu' tardi.
-              toast.success(sigOk.message || 'Invio del contratto programmato', { duration: 6000 })
+              toast.success(sigRes.message || 'Invio del contratto programmato', { duration: 6000 })
             } else if (sigRes.ok) {
               logger.log('[Auto-Gen] ✅ Signing link sent via WhatsApp')
               if (editingId) toast.success(azioneContratto.rifirma
@@ -9482,9 +9542,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                 : 'Nuovo contratto inviato per firma', { duration: 5000 })
               // Garante signing link is now handled by signature-init (multi-signer support)
             } else {
-              const sigErr = await sigRes.json()
-              logger.warn('[Auto-Gen] ⚠️ Signature init failed:', sigErr.error || sigErr)
-              toast.error(`Link firma non inviato: ${sigErr.error || 'Errore sconosciuto'}`, { duration: 8000 })
+              logger.warn('[Auto-Gen] ⚠️ Signature init failed:', sigRes.errore)
+              toast.error(`Link firma non inviato: ${sigRes.errore || 'Errore sconosciuto'}`, { duration: 8000 })
             }
           } else {
             // Surface this to the admin on edit — the expectation is that saving a
@@ -9492,9 +9551,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
             // row isn't available yet (generate-contract above failed or returned
             // empty), the admin needs to know so they can retry manually.
             logger.warn('[Auto-Gen] ⚠️ No contract found for booking, skipping signature-init')
-            if (editingId) {
-              toast.error('Contratto modificato non trovato — usa il tasto "Rigenera contratto" e poi "Invia contratto" per rispedirlo.', { duration: 10000 })
-            }
+            // Non sulle altre nuove: Mare/Aria senza modello avviserebbero a ogni salvataggio.
+            if (editingId || pianoNuovo) toast.error('Contratto non trovato, link di firma non inviato — usa il tasto "Rigenera contratto" e poi "Invia contratto" per rispedirlo.', { duration: 10000 })
           }
         } catch (sigError) {
           console.error('[Auto-Gen] ⚠️ Failed to send signing link:', sigError)
@@ -9528,12 +9586,19 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     // altrimenti la prenotazione nasce e le rate no.
     const problemaIban = bozzaRateRef.current?.iban ? erroreIban(bozzaRateRef.current.iban) : null
     if (problemaIban) { toast.error(`Pagamento a rate: ${problemaIban}`); return }
+    // "A rate" senza un piano = nessuno incassa: meglio dirlo prima di salvare.
+    const metodoAllApertura = editFormSnapshotRef.current?.payment_method as string | undefined
+    if (isARate(formData.payment_method) && !bozzaRateRef.current && !(editingId && (pianiRateAttivi[editingId] || isARate(metodoAllApertura)))) {
+      toast.error('Metodo "A rate" ma le rate non sono compilate: completa il riquadro Pagamento a rate o scegli un altro metodo.', { duration: 8000 })
+      return
+    }
     processBookingSubmission(false)
   }
 
   function resetForm() {
     setGaranteVeicolo(null)
     bozzaRateRef.current = null
+    metodoPrimaDelleRateRef.current = ''
     setRateBoxSessione(n => n + 1)
     setCustomerTier(null)
     aggiornaAutorizzazioneWallet(null)
@@ -12755,7 +12820,9 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                   required
                   value={formData.payment_method}
                   onChange={(e) => {
-                    const method = e.target.value
+                    const scelto = e.target.value
+                    const method = bozzaRateRef.current ? metodoConRate(scelto) : scelto
+                    if (method !== scelto) toast('Con il pagamento a rate il metodo resta "A rate". Per cambiarlo svuota prima le rate.', { duration: 6000, icon: '!' })
                     // 27/10/2026: lasciare il Credit Wallet su una prenotazione gia'
                     // addebitata fa restituire l'importo dal database al salvataggio.
                     // Runchina: l'operatore ha fatto anche un credito manuale e il
@@ -14198,6 +14265,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
 
                 // Reload data to refresh customer list
                 await loadData()
+                const optsContratto = contrattoDaGenerareComunque?.opts
                 setShowMissingDataModal(false)
                 setContrattoDaGenerareComunque(null)
 
@@ -14213,7 +14281,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                 else if (validationContext === 'contract' && currentValidationBooking) {
                   logger.log('[ReservationsTab] Retrying contract generation...')
                   setTimeout(() => {
-                    handleGenerateContract(currentValidationBooking, true)
+                    handleGenerateContract(currentValidationBooking, true, optsContratto)
                   }, 100)
                 } else if (validationContext === 'invoice' && currentValidationBooking) {
                   logger.log('[ReservationsTab] Retrying invoice generation...')
