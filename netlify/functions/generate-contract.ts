@@ -4,7 +4,8 @@ import path from 'path'
 import { clausolaKasko } from '../../src/utils/clausolaKasko'
 import { tipoDaEtichetta } from '../../src/utils/tipoCategoria'
 import { createClient } from '@supabase/supabase-js'
-import { PDFDocument, rgb, StandardFonts, PDFName, PDFArray, PDFDict, PDFString, PDFHexString, concatTransformationMatrix, popGraphicsState, pushGraphicsState } from 'pdf-lib'
+import { PDFDocument, rgb, StandardFonts, PDFName, PDFArray, PDFDict, PDFString, PDFHexString, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rectangle, clip, endPath } from 'pdf-lib'
+import { contenutoPng, posizioneLogo } from './utils/riquadroLogo'
 import { requireAuth } from './require-auth'
 import { computeRentalBillingDays } from './utils/computeRentalBillingDays'
 import { loadBusinessConfig, businessRowForServiceType } from './utils/businessConfig'
@@ -2698,23 +2699,23 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
                     try {
                         const risp = await fetch(locatore.logo_url)
                         if (risp.ok) {
-                            const logo = await pdfDoc.embedPng(new Uint8Array(await risp.arrayBuffer()))
+                            const logoBytes = new Uint8Array(await risp.arrayBuffer())
+                            // 15/12/2026 (direzione): "logo piu' grande". Il PNG e'
+                            // un quadrato con tanto vuoto intorno: si adatta al
+                            // riquadro la sola scritta, non il quadrato.
+                            // Si misura PRIMA di embedPng, che consuma i byte.
+                            const contenuto = contenutoPng(logoBytes.slice())
+                            const logo = await pdfDoc.embedPng(logoBytes)
                             for (const rqLogo of rqLoghi) {
                                 const pg = pdfDoc.getPages()[rqLogo.pagina]
                                 if (!pg) continue
                                 // Dentro il riquadro, proporzioni intatte, centrato.
-                                const margine = Math.min(6, rqLogo.h * 0.07)
-                                const maxW = rqLogo.w - margine * 2
-                                const maxH = rqLogo.h - margine * 2
-                                const scala = Math.min(maxW / logo.width, maxH / logo.height)
-                                const w = logo.width * scala
-                                const h = logo.height * scala
-                                pg.drawImage(logo, {
-                                    x: rqLogo.x + (rqLogo.w - w) / 2,
-                                    y: rqLogo.y + (rqLogo.h - h) / 2,
-                                    width: w,
-                                    height: h,
-                                })
+                                const pos = posizioneLogo(rqLogo, logo, contenuto)
+                                // Il vuoto del PNG esce dal riquadro: si ritaglia,
+                                // cosi' un logo con fondo bianco non copre il testo.
+                                pg.pushOperators(pushGraphicsState(), rectangle(rqLogo.x, rqLogo.y, rqLogo.w, rqLogo.h), clip(), endPath())
+                                pg.drawImage(logo, pos)
+                                pg.pushOperators(popGraphicsState())
                             }
                             console.log('[generate-contract] Logo disegnato sul contratto')
                         } else {
