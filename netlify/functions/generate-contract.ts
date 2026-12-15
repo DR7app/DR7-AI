@@ -1,13 +1,15 @@
 import { Handler } from '@netlify/functions'
+import fs from 'fs'
+import path from 'path'
 import { clausolaKasko } from '../../src/utils/clausolaKasko'
 import { tipoDaEtichetta } from '../../src/utils/tipoCategoria'
 import { createClient } from '@supabase/supabase-js'
-import { PDFDocument, rgb, StandardFonts, PDFName, PDFArray, PDFDict, PDFString, PDFHexString } from 'pdf-lib'
+import { PDFDocument, rgb, StandardFonts, PDFName, PDFArray, PDFDict, PDFString, PDFHexString, concatTransformationMatrix, popGraphicsState, pushGraphicsState } from 'pdf-lib'
 import { requireAuth } from './require-auth'
 import { computeRentalBillingDays } from './utils/computeRentalBillingDays'
 import { loadBusinessConfig, businessRowForServiceType } from './utils/businessConfig'
 import { datiContrattoMancanti, elencoLeggibile } from './utils/datiContrattoMancanti'
-import { createHash } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import QRCode from 'qrcode'
 import { funzioneFerma, businessDaServiceType } from './utils/systemControl'
 import { percorsoStorage } from '../../src/utils/percorsoStorage'
@@ -15,6 +17,11 @@ import { tariffaSforoKm, kmInclusiContratto } from '../../src/utils/sforoKmContr
 import { TERRITORIO_CONFIG_KEY, quadroContratto, territorioContratto } from '../../src/utils/condizioniConsegna'
 import { aggiungiRigheConsegna } from './utils/righeConsegnaContratto'
 import { nellaLinguaDelTelefono } from './utils/i18n'
+import { formatIbanGroups } from '../../src/utils/ibanValidation'
+import {
+    adattaCorpo, campi2026, eModello2026, leggiPostiFirma, noteContratto, postiFirma, ruoloFirmatario, ruoloProprietario,
+    scriviNote, segnaPostiFirma, socioVandalici, spunta, type Persona, type PostoFirma,
+} from './utils/contratto2026'
 import { isPrenotazioneTour } from '../../src/utils/prenotazioneTour'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL!
@@ -471,8 +478,9 @@ async function reconductSignedContract(params: {
         catch (e: any) { console.warn('[reconduct] logo non caricato:', e?.message) }
 
         const grayC = rgb(0.35, 0.35, 0.35), lightGrayC = rgb(0.75, 0.75, 0.75), darkGreen = rgb(0.06, 0.35, 0.18)
-        const drawSeal = (pg: any, signerName: string, signedAtIso: string | undefined, sx: number, sy: number) => {
+        const drawSeal = (pg: any, signerName: string, signedAtIso: string | undefined, sx: number, sy: number, scala = 1) => {
             const sw = 130, sh = 42
+            if (scala !== 1) pg.pushOperators(pushGraphicsState(), concatTransformationMatrix(scala, 0, 0, scala, sx * (1 - scala), sy * (1 - scala)))
             pg.drawRectangle({ x: sx, y: sy, width: sw, height: sh, borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75, color: rgb(1, 1, 1) })
             const headerY = sy + sh - 12
             if (logoImage) {
@@ -492,6 +500,7 @@ async function reconductSignedContract(params: {
             pg.drawText('Verifica ', { x: sx + 4, y: sy + 2, size: 3, font, color: lightGrayC })
             pg.drawText('AuditTrail', { x: sx + 4 + font.widthOfTextAtSize('Verifica ', 3), y: sy + 2, size: 3, font: fontBold, color: darkGreen })
             if (logoImage) { const lH = 6, lW = (logoImage.width / logoImage.height) * lH; pg.drawImage(logoImage, { x: sx + sw - lW - 4, y: sy + 1, width: lW, height: lH }) }
+            if (scala !== 1) pg.pushOperators(popGraphicsState())
         }
         try {
             const pages = pdfDoc.getPages()
@@ -500,11 +509,23 @@ async function reconductSignedContract(params: {
             // Posizioni come Trustera: LOCATORE x=40; 1° guidatore x=230; 2°
             // guidatore x=437; ulteriori firmatari (garante) centrati in basso.
             const sealPos = (i: number) => i === 0 ? { x: 230, y: 135 } : i === 1 ? { x: 437, y: 135 } : { x: (lastW - 130) / 2, y: 35 }
-            drawSeal(lastPage, 'Ilenia Campagnola', signedReq.signed_at, 40, 135) // FIRMA LOCATORE (azienda)
-            distinctSigners.forEach((s, i) => {
-                const p = sealPos(i)
-                drawSeal(lastPage, s.signer_name || (i === 0 ? (booking.customer_name || '') : ''), s.signed_at, p.x, p.y)
-            })
+            const posti = leggiPostiFirma(pdfDoc)
+            if (posti) {
+                // Modello 2026: ogni firmatario nei suoi riquadri.
+                const metti = (nome: string, quando: string | undefined, dove: PostoFirma[] | undefined) =>
+                    (dove || []).forEach(q => pages[q.p - 1] && drawSeal(pages[q.p - 1], nome, quando, q.x, q.y, q.s))
+                metti('Ilenia Campagnola', signedReq.signed_at, posti.locatore)
+                for (const s of distinctSigners) {
+                    const nome = s.signer_name || booking.customer_name || ''
+                    metti(nome, s.signed_at, posti[ruoloFirmatario(nome, s.signer_phone, booking.booking_details, booking.customer_name || '')])
+                }
+            } else {
+                drawSeal(lastPage, 'Ilenia Campagnola', signedReq.signed_at, 40, 135) // FIRMA LOCATORE (azienda)
+                distinctSigners.forEach((s, i) => {
+                    const p = sealPos(i)
+                    drawSeal(lastPage, s.signer_name || (i === 0 ? (booking.customer_name || '') : ''), s.signed_at, p.x, p.y)
+                })
+            }
         } catch (e: any) { console.error('[reconduct] disegno sigilli fallito:', e?.message) }
     }
 
@@ -590,6 +611,50 @@ async function reconductSignedContract(params: {
         }
     } catch (e: any) { console.error('[reconduct] WhatsApp errore:', e?.message) }
     return signedPdfUrl
+}
+
+/** Le firme valide della prenotazione, dalla piu' recente. */
+// 2026-07-16 FIX (Ricardo Garbati): la firma puo' essere legata alla
+// prenotazione via booking_id OPPURE via contract_id: si cerca in entrambi i
+// modi, altrimenti la riconduzione non scattava e partiva una nuova richiesta.
+async function firmeApposte(bookingId: string): Promise<any[]> {
+    const { data: byBooking } = await supabase
+        .from('signature_requests').select('*')
+        .eq('booking_id', bookingId).eq('status', 'signed')
+        .order('signed_at', { ascending: false })
+    if (byBooking && byBooking.length > 0) return byBooking
+    const { data: ctrRows } = await supabase.from('contracts').select('id').eq('booking_id', bookingId)
+    const contractIds = (ctrRows || []).map((c: any) => c.id).filter(Boolean)
+    if (contractIds.length === 0) return []
+    const { data: byContract } = await supabase
+        .from('signature_requests').select('*')
+        .in('contract_id', contractIds).eq('status', 'signed')
+        .order('signed_at', { ascending: false })
+    return byContract || []
+}
+
+/** La firma e' sul modello 2026? Lo dice il PDF firmato; null = PDF non leggibile. */
+async function firmataSulModello2026(firma: any): Promise<boolean | null> {
+    const m = String(firma?.signed_pdf_url || '').match(/\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/(.+?)(?:\?.*)?$/)
+    if (!m) return null
+    try {
+        const { data, error } = await supabase.storage.from(m[1]).download(decodeURIComponent(m[2]))
+        if (error || !data) return null
+        return leggiPostiFirma(await PDFDocument.load(await data.arrayBuffer(), { updateMetadata: false })) !== null
+    } catch (e) {
+        console.warn('[generate-contract] PDF firmato non letto:', (e as Error).message)
+        return null
+    }
+}
+
+/** Il contratto in uso fino al 15/12/2026 (netlify.toml, included_files). */
+function leggiModelloPrecedente(): Uint8Array {
+    const rel = path.join('netlify', 'functions', 'assets', 'contratto', 'modello-precedente.pdf')
+    for (const base of [process.env.LAMBDA_TASK_ROOT, process.cwd()]) {
+        if (!base) continue
+        try { return new Uint8Array(fs.readFileSync(path.join(base, rel))) } catch { /* prossimo */ }
+    }
+    throw new Error('Modello di contratto precedente non trovato')
 }
 
 export const handler: Handler = async (event) => {
@@ -1149,6 +1214,54 @@ export const handler: Handler = async (event) => {
             console.log('[generate-contract] ⚠️  NO SECOND DRIVER CUSTOMER DATA FOUND')
         }
 
+        // 2026-08-25: la RICONDUZIONE non e' piu' una decisione del chiamante.
+        // Fino ad oggi ogni "Rinvia contratto", ogni estensione e ogni callback
+        // di pagamento passava reconduct:true fisso, quindi le regole di
+        // Centralina Pro > Contratto & Modifiche valevano SOLO al Salva della
+        // modifica: cambiavi la vettura, salvavi (parte la rifirma), poi un
+        // qualsiasi reinvio o il saldo pagato riconduceva lo stesso e il cliente
+        // si ritrovava di nuovo il contratto gia' firmato. Qui c'e' l'unico
+        // collo di bottiglia: qualunque sia il chiamante, la riconduzione salta
+        // se una delle due condizioni e' vera.
+        //
+        //  1) `booking_details.contratto_rifirma_richiesta` — il Salva ha
+        //     deciso RIFIRMA (voce su "rifirma" toccata). Resta finche' una
+        //     firma nuova non arriva davvero (la pulisce signature-complete).
+        //  2) motivo='estensione' e la voce "Estensione" e' su Rifirma. Prima
+        //     quella voce era decorativa: i flussi di estensione riconducevano
+        //     sempre, qualunque cosa dicesse la direzione.
+        let reconductBloccatoDa: string | null = null
+        if (reconduct) {
+            const bd = (booking.booking_details || {}) as Record<string, any>
+            if (bd.contratto_rifirma_richiesta === true) {
+                const voci = Array.isArray(bd.contratto_rifirma_voci) ? bd.contratto_rifirma_voci.join(', ') : ''
+                reconductBloccatoDa = `rifirma richiesta al salvataggio${voci ? ` (${voci})` : ''}`
+            } else if (motivo === 'estensione') {
+                try {
+                    // 17/10/2026: come l'admin, prima la riga del business poi `main`
+                    // (prima solo `main`: Mare/Aria/Soggiorni ignoravano la loro voce).
+                    const rigaBiz = businessRowForServiceType(booking.service_type)
+                    const { data: cfgRows } = await supabase
+                        .from('centralina_pro_config').select('id, config').in('id', [rigaBiz, 'main'])
+                    const daRiga = (id: string) => ((cfgRows || []).find((r: any) => r.id === id)?.config as any)?.contratto_modifica
+                    const regole = daRiga(rigaBiz) || daRiga('main') || {}
+                    // Default storico 'ricondotto': senza config si comporta come prima.
+                    if (String(regole.estensione || 'ricondotto') === 'rifirma') {
+                        reconductBloccatoDa = 'voce "Estensione" impostata su Rifirma in Centralina Pro'
+                    }
+                } catch (cfgErr: any) {
+                    console.warn('[generate-contract] regole contratto non lette, riconduzione invariata:', cfgErr?.message)
+                }
+            }
+        }
+        if (reconductBloccatoDa) {
+            console.log(`[generate-contract] reconduct ${bookingId} ANNULLATO — ${reconductBloccatoDa}: il cliente deve rifirmare`)
+        }
+
+        // 15/12/2026: la riconduzione porta la firma gia' apposta su un PDF
+        // nuovo, quindi il TESTO deve essere quello firmato. Chi ha firmato il
+        // contratto di prima resta su quel modello finche' non rifirma.
+
         // 4. Fetch Template from Supabase Storage — UNO PER CATEGORIA.
         //
         // 2026-08-14: prima il modello era uno solo, `master_contract.pdf`.
@@ -1218,6 +1331,20 @@ export const handler: Handler = async (event) => {
         try {
             const templateBytes = await templateData.arrayBuffer()
             pdfDoc = await PDFDocument.load(templateBytes)
+            if (reconduct && !reconductBloccatoDa
+                && eModello2026(new Set(pdfDoc.getForm().getFields().map(f => f.getName())), pdfDoc.getPageCount())) {
+                const [firmata] = await firmeApposte(bookingId)
+                if (firmata) {
+                    const su2026 = await firmataSulModello2026(firmata)
+                    if (su2026 === null) {
+                        reconductBloccatoDa = 'contratto firmato non leggibile: non si sa quale testo e\' stato accettato'
+                        console.warn(`[generate-contract] reconduct ${bookingId} ANNULLATO — ${reconductBloccatoDa}`)
+                    } else if (!su2026) {
+                        pdfDoc = await PDFDocument.load(leggiModelloPrecedente())
+                        console.log(`[generate-contract] reconduct ${bookingId}: firma apposta sul modello precedente, si usa quello`)
+                    }
+                }
+            }
         } catch (loadError) {
             console.error(`[generate-contract] PDF Load failed:`, loadError)
             return { statusCode: 500, body: JSON.stringify({ error: 'Invalid PDF template file.' }) }
@@ -1802,6 +1929,57 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
         const quadro = quadroContratto(booking.booking_details)
         const territorio = territorioContratto(booking.booking_details, booking.created_at, cpCfg?.config?.[TERRITORIO_CONFIG_KEY])
 
+        // ─── Modello 2026 (10 pagine): corrispettivo, note, Allegati C e D ───
+        const modello2026 = eModello2026(new Set(form.getFields().map(f => f.getName())), pdfDoc.getPageCount())
+        const bd2026 = (booking.booking_details || {}) as Record<string, any>
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let pianoRate: any = null
+        if (modello2026) {
+            const { data: piani, error: ePiani } = await supabase.from('booking_rate_piani').select('*')
+                .eq('booking_id', bookingId).eq('stato', 'attivo').order('created_at', { ascending: false }).limit(1)
+            if (ePiani) console.warn('[generate-contract] piano rate non letto:', ePiani.message)
+            pianoRate = piani?.[0] || null
+        }
+        const persona2026: Persona = {
+            nome: clientName || '',
+            codiceFiscale: clientVat || '',
+            indirizzo: [
+                (isAzienda && (customer?.sede_legale || customer?.indirizzo_azienda)) || clientAddress,
+                isAzienda ? '' : [customer?.codice_postale, customer?.citta_residenza].filter(Boolean).join(' '),
+            ].filter(Boolean).join(', '),
+        }
+        const gv2026 = bd2026.garante_veicolo
+        const vc2026 = bd2026.cauzione_veicolo
+        const noto = (v: unknown) => (v && v !== 'N/D' ? String(v) : '')
+        const dati2026 = modello2026 ? campi2026({
+            azienda: isAzienda,
+            prezzoCents: booking.price_total == null ? null : Number(booking.price_total),
+            metodo: booking.payment_method || '',
+            nRate: pianoRate?.n_rate || 0,
+            valoreVeicolo: (vehicleData as any)?.metadata?.valore_veicolo,
+            numeroContratto: contractNumber,
+            luogoData: `Cagliari, ${new Date().toLocaleDateString('it-IT', { timeZone: 'Europe/Rome' })}`,
+            locatore: locatore.ragione_sociale,
+            cliente: persona2026,
+            sepa: pianoRate?.iban ? {
+                riferimento: pianoRate.riferimento_mandato || '',
+                iban: formatIbanGroups(pianoRate.iban),
+                bic: pianoRate.iban_bic || '',
+                titolare: pianoRate.iban_titolare || '',
+                titolareCf: pianoRate.iban_titolare_cf || '',
+            } : null,
+            pegno: bd2026.cauzione_auto ? {
+                proprietario: gv2026?.tipo === 'diverso' ? {
+                    nome: `${gv2026.nome || ''} ${gv2026.cognome || ''}`.trim(),
+                    codiceFiscale: gv2026.codice_fiscale || '',
+                    indirizzo: [gv2026.indirizzo, [gv2026.cap, gv2026.citta].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+                } : persona2026,
+                veicolo: [noto(vc2026?.brand), noto(vc2026?.model), noto(vc2026?.year) && `(${noto(vc2026?.year)})`].filter(Boolean).join(' '),
+                targa: bd2026.cauzione_targa || '',
+                telaio: vc2026?.telaio || '',
+            } : null,
+        }) : { testi: {}, spunte: [] }
+
         const dataMap = {
             // Contract Info
             'ContractNumber': contractNumber,
@@ -1885,6 +2063,9 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             'KmConsegna': quadro.km,
             'CarburanteRiconsegna': quadro.carburante,
             'TerritorioConsentito': territorio,
+            'KmAtPickup': quadro.km,
+            'FuelAtPickup': quadro.carburante,
+            'AllowedTerritory': territorio,
             'VehicleFuelLevel': '',
             'LivelloCarburante': '',
             'VehicleKMRange': '',
@@ -1928,8 +2109,12 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             'ScopertoFurto': franchigieContratto.furto.perc,
             'FranchigiaEventiNaturali': franchigieContratto.eventi_naturali.eur,
             'ScopertoEventiNaturali': franchigieContratto.eventi_naturali.perc,
-            'FranchigiaEventiSociopolitici': franchigieContratto.eventi_sociopolitici.eur,
-            'ScopertoEventiSociopolitici': franchigieContratto.eventi_sociopolitici.perc,
+            'FranchigiaEventiSociopolitici': modello2026
+                ? socioVandalici(franchigieContratto.eventi_sociopolitici.eur, franchigieContratto.atti_vandalici.eur)
+                : franchigieContratto.eventi_sociopolitici.eur,
+            'ScopertoEventiSociopolitici': modello2026
+                ? socioVandalici(franchigieContratto.eventi_sociopolitici.perc, franchigieContratto.atti_vandalici.perc)
+                : franchigieContratto.eventi_sociopolitici.perc,
             'FranchigiaAttiVandalici': franchigieContratto.atti_vandalici.eur,
             'ScopertoAttiVandalici': franchigieContratto.atti_vandalici.perc,
             'FranchigiaKasko': franchigieContratto.kasko.eur,
@@ -2201,6 +2386,11 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             'LocatoreAddress': locatore.sede_legale,
             'LocatorePhone': locatore.telefono,
             'LocatoreVAT': locatore.piva,
+            'LessorVAT': locatore.piva,
+            'LessorAddress': locatore.sede_legale,
+            // Solo modello 2026: vuoti altrove.
+            ...dati2026.testi,
+            ...(modello2026 ? { 'Testo2': locatore.email } : {}),
         }
 
         // Pre-compute the exact set of text field names actually present in
@@ -2287,6 +2477,11 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             }
         }
 
+        if (modello2026) {
+            spunta(form, dati2026.spunte)
+            adattaCorpo(form, await pdfDoc.embedFont(StandardFonts.Helvetica))
+        }
+
         console.log(`[generate-contract] Filled ${filledFields} fields.`)
         if (skippedAbsentFields.length > 0) {
             console.log(`[generate-contract] Skipped ${skippedAbsentFields.length} fields absent from PDF template:`, skippedAbsentFields.join(', '))
@@ -2360,9 +2555,11 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             const rqLocatoreTel = riquadriDelCampo(pdfDoc, form, 'Testo5')
             const rqLocatoreEmail = riquadriDelCampo(pdfDoc, form, 'text_59ujqk')
             const rqLuogoStipula = riquadriDelCampo(pdfDoc, form, 'Testo1')
-            const rqLogo = riquadriDelCampo(pdfDoc, form, 'Immagine2_af_image')[0]
+            // Il modello 2026 ha il logo su ogni pagina, quello prima solo in testa.
+            const rqLoghi = riquadriDelCampo(pdfDoc, form, 'Immagine2_af_image').slice(0, modello2026 ? undefined : 1)
+            const rqNote = modello2026 ? riquadriDelCampo(pdfDoc, form, 'EconomicNotes')[0] : undefined
             const rqKmTotali = riquadriDelCampo(pdfDoc, form, 'KMTotaliNoleggio')[0]
-            const haCaselleConsegna = existingFieldNames.has('KmConsegna')
+            const haCaselleConsegna = existingFieldNames.has('KmConsegna') || existingFieldNames.has('KmAtPickup')
             let appiattito = false
             // Riquadri della tabella penali: si leggono PRIMA di appiattire,
             // che li fa sparire. Il testo si disegna dopo, sopra tutto.
@@ -2390,7 +2587,8 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             // parola non serve — la riga deve portare il nome dell'opzione —
             // ma sta nel disegno del PDF, non in una casella: si copre e il
             // nome si scrive al suo posto, allineato alle altre garanzie.
-            const rqKaskoNome = modelloUniforme ? riquadriDelCampo(pdfDoc, form, 'Insurance')[0] : undefined
+            // Il modello 2026 ha la riga "Kasko · Formula ......" con la sua casella.
+            const rqKaskoNome = modelloUniforme && !modello2026 ? riquadriDelCampo(pdfDoc, form, 'Insurance')[0] : undefined
             if (rqKaskoNome) {
                 try { form.getTextField('Insurance').setText('') } catch { /* non e' un campo di testo: si lascia com'e' */ }
             }
@@ -2398,6 +2596,12 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             try {
                 form.flatten()
                 appiattito = true
+                // Appiattendo restano nelle pagine i rimandi alle caselle tolte:
+                // i lettori severi li segnalano come errori del file.
+                for (const pg of allPages) {
+                    const annots = pg.node.Annots()
+                    for (let i = (annots?.size() || 0) - 1; i >= 0; i--) if (!pdfDoc.context.lookup(annots!.get(i))) annots!.remove(i)
+                }
                 console.log('[generate-contract] Form flattened successfully — PDF is now read-only')
             } catch (flattenErr: any) {
                 console.error('[generate-contract] Flatten failed:', flattenErr.message)
@@ -2477,18 +2681,29 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
                     }
                 }
 
+                // Le note della prenotazione, a pagina 2 (a pagina 8 se lunghe).
+                const note = rqNote ? noteContratto(booking.booking_details) : ''
+                if (rqNote && note) {
+                    try {
+                        scriviNote(pdfDoc, rqNote, note.split(/\r?\n/).map(sanitizeForPDF).filter(Boolean), fontLoc, await pdfDoc.embedFont(StandardFonts.HelveticaBold))
+                    } catch (noteErr) {
+                        console.error('[generate-contract] note non scritte:', (noteErr as Error).message)
+                    }
+                }
+
                 // Il logo: il modello uniforme lascia un riquadro vuoto in
                 // testa alla prima pagina. Va messo a ogni contratto, altrimenti
                 // esce un documento anonimo.
-                if (rqLogo) {
+                if (rqLoghi.length > 0) {
                     try {
                         const risp = await fetch(locatore.logo_url)
                         if (risp.ok) {
                             const logo = await pdfDoc.embedPng(new Uint8Array(await risp.arrayBuffer()))
-                            const pg = pdfDoc.getPages()[rqLogo.pagina]
-                            if (pg) {
+                            for (const rqLogo of rqLoghi) {
+                                const pg = pdfDoc.getPages()[rqLogo.pagina]
+                                if (!pg) continue
                                 // Dentro il riquadro, proporzioni intatte, centrato.
-                                const margine = 6
+                                const margine = Math.min(6, rqLogo.h * 0.07)
                                 const maxW = rqLogo.w - margine * 2
                                 const maxH = rqLogo.h - margine * 2
                                 const scala = Math.min(maxW / logo.width, maxH / logo.height)
@@ -2500,8 +2715,8 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
                                     width: w,
                                     height: h,
                                 })
-                                console.log('[generate-contract] Logo disegnato sul contratto')
                             }
+                            console.log('[generate-contract] Logo disegnato sul contratto')
                         } else {
                             console.warn('[generate-contract] logo non scaricato:', risp.status)
                         }
@@ -2531,10 +2746,20 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             }
         }
 
+        // Le firme del modello 2026 non stanno sull'ultima pagina: i posti si
+        // scrivono nel PDF e DR7 Trust li legge da li'.
+        if (modello2026) {
+            segnaPostiFirma(pdfDoc, postiFirma({
+                sepa: !!pianoRate?.iban,
+                sepaCliente: !!pianoRate?.iban && !pianoRate.iban_titolare,
+                proprietario: ruoloProprietario(bd2026),
+            }))
+        }
+
         // 6. Save and Upload
         const pdfBytes = await pdfDoc.save()
         // Save to 'filled' folder to keep things organized
-        const fileName = percorsoStorage(`filled/contratto_${bookingId}_${Date.now()}.pdf`)
+        const fileName = percorsoStorage(`filled/contratto_${bookingId}_${Date.now()}${pianoRate?.iban ? `_${randomUUID()}` : ''}.pdf`)
 
         console.log(`[generate-contract] Uploading filled PDF to storage: ${fileName}`)
 
@@ -2559,80 +2784,11 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
         let reconductHandled = false
         let reconductedSignedUrl: string | null = null
 
-        // 2026-08-25: la RICONDUZIONE non e' piu' una decisione del chiamante.
-        // Fino ad oggi ogni "Rinvia contratto", ogni estensione e ogni callback
-        // di pagamento passava reconduct:true fisso, quindi le regole di
-        // Centralina Pro > Contratto & Modifiche valevano SOLO al Salva della
-        // modifica: cambiavi la vettura, salvavi (parte la rifirma), poi un
-        // qualsiasi reinvio o il saldo pagato riconduceva lo stesso e il cliente
-        // si ritrovava di nuovo il contratto gia' firmato. Qui c'e' l'unico
-        // collo di bottiglia: qualunque sia il chiamante, la riconduzione salta
-        // se una delle due condizioni e' vera.
-        //
-        //  1) `booking_details.contratto_rifirma_richiesta` — il Salva ha
-        //     deciso RIFIRMA (voce su "rifirma" toccata). Resta finche' una
-        //     firma nuova non arriva davvero (la pulisce signature-complete).
-        //  2) motivo='estensione' e la voce "Estensione" e' su Rifirma. Prima
-        //     quella voce era decorativa: i flussi di estensione riconducevano
-        //     sempre, qualunque cosa dicesse la direzione.
-        let reconductBloccatoDa: string | null = null
-        if (reconduct) {
-            const bd = (booking.booking_details || {}) as Record<string, any>
-            if (bd.contratto_rifirma_richiesta === true) {
-                const voci = Array.isArray(bd.contratto_rifirma_voci) ? bd.contratto_rifirma_voci.join(', ') : ''
-                reconductBloccatoDa = `rifirma richiesta al salvataggio${voci ? ` (${voci})` : ''}`
-            } else if (motivo === 'estensione') {
-                try {
-                    // 17/10/2026: come l'admin, prima la riga del business poi `main`
-                    // (prima solo `main`: Mare/Aria/Soggiorni ignoravano la loro voce).
-                    const rigaBiz = businessRowForServiceType(booking.service_type)
-                    const { data: cfgRows } = await supabase
-                        .from('centralina_pro_config').select('id, config').in('id', [rigaBiz, 'main'])
-                    const daRiga = (id: string) => ((cfgRows || []).find((r: any) => r.id === id)?.config as any)?.contratto_modifica
-                    const regole = daRiga(rigaBiz) || daRiga('main') || {}
-                    // Default storico 'ricondotto': senza config si comporta come prima.
-                    if (String(regole.estensione || 'ricondotto') === 'rifirma') {
-                        reconductBloccatoDa = 'voce "Estensione" impostata su Rifirma in Centralina Pro'
-                    }
-                } catch (cfgErr: any) {
-                    console.warn('[generate-contract] regole contratto non lette, riconduzione invariata:', cfgErr?.message)
-                }
-            }
-        }
-        if (reconductBloccatoDa) {
-            console.log(`[generate-contract] reconduct ${bookingId} ANNULLATO — ${reconductBloccatoDa}: il cliente deve rifirmare`)
-        }
-
         if (reconduct && !reconductBloccatoDa) {
             try {
-                // 2026-07-16 FIX (Ricardo Garbati): la firma esistente puo' essere
-                // legata alla signature_requests via booking_id OPPURE via
-                // contract_id (a seconda di come e' stato creato il primo contratto
-                // firmato). Prima cercavamo SOLO per booking_id: se la firma era
-                // legata al contract_id, la riconduzione NON scattava e al cliente
-                // arrivava una NUOVA richiesta di firma invece del contratto gia'
-                // firmato. Ora match per booking_id OPPURE per contract_id dei
-                // contratti di questa prenotazione.
-                const { data: ctrRows } = await supabase
-                    .from('contracts').select('id').eq('booking_id', bookingId)
-                const contractIds = (ctrRows || []).map((c: any) => c.id).filter(Boolean)
+                const signedReqs = await firmeApposte(bookingId)
 
-                let signedReqs: any[] = []
-                const { data: byBooking } = await supabase
-                    .from('signature_requests').select('*')
-                    .eq('booking_id', bookingId).eq('status', 'signed')
-                    .order('signed_at', { ascending: false })
-                if (byBooking && byBooking.length > 0) signedReqs = byBooking
-
-                if (signedReqs.length === 0 && contractIds.length > 0) {
-                    const { data: byContract } = await supabase
-                        .from('signature_requests').select('*')
-                        .in('contract_id', contractIds).eq('status', 'signed')
-                        .order('signed_at', { ascending: false })
-                    if (byContract && byContract.length > 0) signedReqs = byContract
-                }
-
-                console.log(`[generate-contract] reconduct ${bookingId}: firme trovate=${signedReqs.length} (contractIds=${contractIds.length})`)
+                console.log(`[generate-contract] reconduct ${bookingId}: firme trovate=${signedReqs.length}`)
                 if (signedReqs && signedReqs.length > 0) {
                     reconductHandled = true
                     // Riconduce SEMPRE, con TUTTI i firmatari (1°/2° guidatore,

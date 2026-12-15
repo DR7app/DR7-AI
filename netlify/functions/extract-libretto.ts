@@ -20,6 +20,7 @@ Campi del documento:
 - B = data di PRIMA immatricolazione (non la data di rilascio del documento, campo I)
 - D.1 = marca
 - D.3 = denominazione commerciale (il modello). Non usare D.2, che e' un codice.
+- E = numero di telaio (17 caratteri)
 - C.2 = proprietario: C.2.1 cognome o ragione sociale, C.2.2 nome, C.2.3 residenza o sede. Se C.2 manca, usa l'intestatario C.1 (C.1.1, C.1.2, C.1.3).
 - Nascita e codice fiscale del proprietario solo se stampati.
 
@@ -31,6 +32,7 @@ Rispondi SOLO con JSON valido:
   "targa": "AB123CD",
   "marca": "",
   "modello": "",
+  "telaio": "",
   "prima_immatricolazione": "YYYY-MM-DD",
   "cognome": "", "nome": "", "codice_fiscale": "",
   "data_nascita": "YYYY-MM-DD", "luogo_nascita": "", "provincia_nascita": "XX",

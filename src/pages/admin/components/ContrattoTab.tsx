@@ -1239,6 +1239,18 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
               ],
             },
             {
+              title: 'Solo modello 2026 (10 pagine)',
+              rows: [
+                ['Km, carburante, territorio', 'KmAtPickup / FuelAtPickup / AllowedTerritory', '—'],
+                ['Valore del veicolo (dalla scheda in Veicoli)', 'VehicleValue', '—'],
+                ['Consumatore / Cliente Professionale', 'CustomerTypeConsumer / CustomerTypeBusiness', '—'],
+                ['Corrispettivo e modalità di pagamento', 'RentalPrice / PaymentMethod', '—'],
+                ['Note della prenotazione', 'EconomicNotes', '—'],
+                ['Allegato C, solo se le rate sono su IBAN', 'SepaMandateRef / SepaDebtorName / SepaIBAN ...', '—'],
+                ['Allegato D, solo se cauzione con veicolo', 'PledgeOwnerName / PledgeVehicle / PledgeVIN ...', '—'],
+              ],
+            },
+            {
               title: 'Secondo guidatore (opzionale)',
               rows: [
                 ['Nome e cognome', 'SecondDriverName', 'SecondoGuidatore'],

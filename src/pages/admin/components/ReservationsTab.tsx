@@ -1316,6 +1316,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     cauzione_targa_year: '',
     cauzione_targa_brand: '',
     cauzione_targa_model: '',
+    cauzione_telaio: '',
     cauzione_proprietario_tipo: 'guidatore' as 'guidatore' | 'diverso',
     garante_customer_id: '',
     garante_nome: '',
@@ -2465,7 +2466,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   }, [garanteVeicolo, formData])
 
   /** Dati del veicolo in cauzione nel modulo, da targa o da libretto, con il controllo sull'anno. */
-  function applicaVeicoloCauzione(data: { brand?: string; model?: string; year?: string | number }, targa: string) {
+  function applicaVeicoloCauzione(data: { brand?: string; model?: string; year?: string | number; telaio?: string }, targa: string) {
     // BUG FIX 2026-05-15: popola SUBITO i dati del veicolo cosi'
     // l'admin vede brand/model/year senza dover cliccare Cerca due
     // volte. La OTP per anno < 2020 viene richiesta dopo, ma il
@@ -2492,6 +2493,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       cauzione_targa: targa || prev.cauzione_targa,
       cauzione_targa_brand: brandForForm,
       cauzione_targa_model: modelForForm,
+      cauzione_telaio: data.telaio ?? prev.cauzione_telaio,
       cauzione_targa_year: yearForForm,
     }))
     toast.success(`${brandForForm} ${modelForForm} (${yearForForm}) trovato`)
@@ -2512,7 +2514,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
 
   /** 15/12/2026 (direzione): "Carica libretto" compila veicolo e proprietario. */
   function applicaLibretto(d: DatiLibretto) {
-    applicaVeicoloCauzione({ brand: d.marca, model: d.modello, year: d.anno }, d.targa)
+    applicaVeicoloCauzione({ brand: d.marca, model: d.modello, year: d.anno, telaio: d.telaio }, d.targa)
     const i = d.intestatario
     const cliente = newCustomerMode
       ? { full_name: `${newCustomerData.nome || ''} ${newCustomerData.cognome || ''}`.trim() || newCustomerData.denominazione, codice_fiscale: newCustomerData.codice_fiscale }
@@ -5402,6 +5404,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       cauzione_targa_year: booking.booking_details?.cauzione_veicolo?.year || '',
       cauzione_targa_brand: booking.booking_details?.cauzione_veicolo?.brand || '',
       cauzione_targa_model: booking.booking_details?.cauzione_veicolo?.model || '',
+      cauzione_telaio: booking.booking_details?.cauzione_veicolo?.telaio || '',
       cauzione_proprietario_tipo: booking.booking_details?.garante_veicolo?.tipo || 'guidatore',
       garante_customer_id: booking.booking_details?.garante_veicolo?.customer_id || '',
       garante_nome: booking.booking_details?.garante_veicolo?.nome || '',
@@ -8002,6 +8005,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
             targa: formData.cauzione_targa,
             brand: formData.cauzione_targa_brand,
             model: formData.cauzione_targa_model,
+            telaio: formData.cauzione_telaio.trim(),
             year: formData.cauzione_targa_year,
           } : null,
           garante_veicolo: formData.cauzione_auto ? (() => {
@@ -8074,6 +8078,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
           } : null,
           pickup_fee: formData.pickup_fee || '0',
           notes: formData.notes || null,
+          // Il campo avvisa che le note finiscono sul contratto (noteContratto).
+          note_su_contratto: true,
           // Manually confirmed flag: prevents auto-cancel + shows red in calendar with customer name
           ...(confirmBooking ? {
             manually_confirmed: true,
@@ -9636,6 +9642,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       cauzione_targa_year: '',
       cauzione_targa_brand: '',
       cauzione_targa_model: '',
+      cauzione_telaio: '',
       cauzione_proprietario_tipo: 'guidatore' as 'guidatore' | 'diverso',
       garante_customer_id: '',
       garante_nome: '',
@@ -12068,7 +12075,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                               include_cauzione_veicoli: isVeicolo,
                               cauzione_auto: isVeicolo,
                               ...(!isVeicolo && prev.cauzione_auto && {
-                                cauzione_targa: '', cauzione_targa_year: '', cauzione_targa_brand: '', cauzione_targa_model: '',
+                                cauzione_targa: '', cauzione_targa_year: '', cauzione_targa_brand: '', cauzione_targa_model: '', cauzione_telaio: '',
                                 cauzione_proprietario_tipo: 'guidatore' as const,
                                 garante_customer_id: '', garante_nome: '', garante_cognome: '', garante_codice_fiscale: '',
                                 garante_sesso: '', garante_indirizzo: '', garante_cap: '', garante_citta: '', garante_provincia: '',
@@ -12177,7 +12184,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                         <Input
                           label="Targa Veicolo Cauzione *"
                           value={formData.cauzione_targa}
-                          onChange={(e) => setFormData(prev => ({ ...prev, cauzione_targa: e.target.value.toUpperCase() }))}
+                          onChange={(e) => setFormData(prev => ({ ...prev, cauzione_targa: e.target.value.toUpperCase(), cauzione_telaio: '' }))}
                           placeholder="es. AB123CD"
                         />
                       </div>
@@ -12197,6 +12204,13 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                         <strong>{formData.cauzione_targa_brand} {formData.cauzione_targa_model}</strong> — Anno: {formData.cauzione_targa_year}
                       </div>
                     )}
+
+                    <Input
+                      label="Numero di telaio (stampato sul contratto)"
+                      value={formData.cauzione_telaio}
+                      onChange={(e) => setFormData(prev => ({ ...prev, cauzione_telaio: e.target.value.toUpperCase() }))}
+                      placeholder="17 caratteri, campo E del libretto"
+                    />
 
                     {/* Proprietario Tipo */}
                     <div>
@@ -12331,11 +12345,11 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
 
             {/* Note */}
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-theme-text-secondary mb-1">Note (opzionale)</label>
+              <label className="block text-sm font-medium text-theme-text-secondary mb-1">Note (stampate sul contratto)</label>
               <textarea
                 value={formData.notes}
                 onChange={(e) => { const v = e.target.value; setFormData(prev => ({ ...prev, notes: v })) }}
-                placeholder="Note interne sulla prenotazione..."
+                placeholder="Il cliente le legge e le firma sul contratto, pagina 2"
                 rows={2}
                 className="w-full px-3 py-2 bg-theme-bg-tertiary border border-theme-border-light rounded-lg text-theme-text-primary placeholder-theme-text-muted/50 focus:outline-none focus:ring-1 focus:ring-dr7-gold text-sm resize-none"
               />

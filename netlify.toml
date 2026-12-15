@@ -286,3 +286,7 @@
 # SDD-01 rev. 4) e font Inter con cui si compila.
 [functions."mandato-rate-init"]
   included_files = ["netlify/functions/assets/mandato-rate/*"]
+
+# Contratto firmato prima del modello 2026: la riconduzione resta su quel testo.
+[functions."generate-contract"]
+  included_files = ["netlify/functions/assets/contratto/*"]

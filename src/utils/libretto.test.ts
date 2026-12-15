@@ -7,6 +7,8 @@ describe('libretto del veicolo in cauzione', () => {
     expect(d).toMatchObject({ targa: 'AB123CD', marca: 'AUDI', modello: 'A3 Sportback', anno: '2022' })
     expect(d.intestatario).toMatchObject({ codiceFiscale: 'RSSMRA80A01B354X', cap: '', dataNascita: '', provincia: 'CA', nome: '' })
     expect(normalizzaLibretto(null).targa).toBe('')
+    expect(normalizzaLibretto({ telaio: 'wauzzz8v5 ka123456' }).telaio).toBe('WAUZZZ8V5KA123456')
+    expect(normalizzaLibretto({ telaio: 'WAU123' }).telaio).toBe('')
   })
   it('intestatario = cliente: prima il CF, poi il nome in qualunque ordine', () => {
     const i = normalizzaLibretto({ nome: 'MARIO', cognome: 'ROSSI', codice_fiscale: 'RSSMRA80A01B354X' }).intestatario

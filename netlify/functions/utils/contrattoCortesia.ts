@@ -53,7 +53,7 @@ export async function traduciContratto(pdf: Uint8Array, lang: string): Promise<T
         try {
             const risposta = await client.messages.stream({
                 model: modello,
-                max_tokens: 32000,
+                max_tokens: 64000,
                 system: SISTEMA,
                 messages: [{
                     role: 'user',
