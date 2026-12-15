@@ -23,6 +23,8 @@ import PianoRateBox from './PianoRateBox'
 import { creaPianoRate, chiediNuovaCarta, type BozzaPianoRate } from '../../../utils/creaPianoRate'
 import { erroreIban } from '../../../utils/ibanRate'
 import { soloRca } from '../../../utils/clausolaKasko'
+import { intestatarioEIlCliente, type DatiLibretto } from '../../../utils/libretto'
+import CaricaLibretto from './CaricaLibretto'
 import Paginazione from './Paginazione'
 import { isNexiPayByLink, isCreditWallet, isContanti } from '../../../utils/paymentMethodMatchers'
 import { percentualeContanti, totaleConContanti } from '../../../utils/maggiorazioneContanti'
@@ -2446,6 +2448,72 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     }
   }, [formData.garante_customer_id, newGaranteMode])
 
+  /** Dati del veicolo in cauzione nel modulo, da targa o da libretto, con il controllo sull'anno. */
+  function applicaVeicoloCauzione(data: { brand?: string; model?: string; year?: string | number }, targa: string) {
+    // BUG FIX 2026-05-15: popola SUBITO i dati del veicolo cosi'
+    // l'admin vede brand/model/year senza dover cliccare Cerca due
+    // volte. La OTP per anno < 2020 viene richiesta dopo, ma il
+    // veicolo e' gia' visualizzato.
+    //
+    // BUG FIX 2026-05-15 (2): estrai l'anno con regex (gestisce
+    // "2022", "2022-01-15", "01/2022", ecc. — OpenAPI a volte ritorna
+    // formati diversi). Se proprio non c'e' anno, segna 'N/D' invece
+    // di stringa vuota cosi' la validation al save NON ti rimanda a
+    // Cerca in loop. Il gate OTP gestisce comunque il caso "anno
+    // sconosciuto" come pre-2020 (richiede approvazione).
+    const yearRaw = String(data.year || '').trim()
+    const yearMatch = yearRaw.match(/(19|20)\d{2}/)
+    const yearForForm = yearMatch ? yearMatch[0] : (yearRaw || 'N/D')
+    // BUG FIX 2026-05-15 (3): se OpenAPI non ritorna brand/model
+    // (succede su alcune targhe), usa 'N/D' invece di stringa vuota,
+    // altrimenti la validation al save vede brand vuoto → "Clicca
+    // Cerca" → loop infinito. La presenza di QUALSIASI valore (anche
+    // 'N/D') segnala che la lookup è stata effettuata.
+    const brandForForm = (data.brand && String(data.brand).trim()) || 'N/D'
+    const modelForForm = (data.model && String(data.model).trim()) || ''
+    setFormData(prev => ({
+      ...prev,
+      cauzione_targa: targa || prev.cauzione_targa,
+      cauzione_targa_brand: brandForForm,
+      cauzione_targa_model: modelForForm,
+      cauzione_targa_year: yearForForm,
+    }))
+    toast.success(`${brandForForm} ${modelForForm} (${yearForForm}) trovato`)
+
+    const year = yearMatch ? parseInt(yearMatch[0]) : NaN
+    if (isNaN(year) || year < 2020) {
+      if (!hasOverride('vehicle_year_too_old')) {
+        setOverrideDetails(buildOverrideDetailsBase([
+          { label: 'Motivo richiesta', value: 'Veicolo cauzione immatricolato prima del 2020' },
+          { label: 'Targa cauzione', value: targa },
+          { label: 'Veicolo cauzione', value: `${data.brand || ''} ${data.model || ''}`.trim() || '—' },
+          { label: 'Anno immatricolazione', value: String(data.year || '?') },
+        ]))
+        requestOverride('vehicle_year_too_old', `Veicolo immatricolato nel ${data.year || '?'}: deve essere dal 2020 in poi per la cauzione.`)
+      }
+    }
+  }
+
+  /** 15/12/2026 (direzione): "Carica libretto" compila veicolo e proprietario. */
+  function applicaLibretto(d: DatiLibretto) {
+    applicaVeicoloCauzione({ brand: d.marca, model: d.modello, year: d.anno }, d.targa)
+    const i = d.intestatario
+    const eIlCliente = intestatarioEIlCliente(i, customers.find(c => c.id === formData.customer_id))
+    if (eIlCliente) { setFormData(prev => ({ ...prev, cauzione_proprietario_tipo: 'guidatore' })); return }
+    if (eIlCliente === null) { toast('Proprietario non riconosciuto: controllalo a mano.', { duration: 6000 }); return }
+    setNewGaranteMode(true)
+    setFormData(prev => ({
+      ...prev,
+      cauzione_proprietario_tipo: 'diverso',
+      garante_customer_id: '',
+      garante_nome: i.nome, garante_cognome: i.cognome, garante_codice_fiscale: i.codiceFiscale, garante_sesso: '',
+      garante_indirizzo: i.indirizzo, garante_cap: i.cap, garante_citta: i.citta, garante_provincia: i.provincia,
+      garante_birth_date: i.dataNascita, garante_birth_place: i.luogoNascita, garante_birth_provincia: i.provinciaNascita,
+      garante_phone: '', garante_email: '',
+    }))
+    toast('Il veicolo e\' di un\'altra persona: completa i dati del proprietario.', { duration: 6000 })
+  }
+
   async function handleLookupCauzioneTarga() {
     if (!formData.cauzione_targa || formData.cauzione_targa.length < 5) {
       toast.error('Inserisci una targa valida')
@@ -2463,47 +2531,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
         toast.error(data.error || 'Errore nella ricerca della targa')
         return
       }
-      // BUG FIX 2026-05-15: popola SUBITO i dati del veicolo cosi'
-      // l'admin vede brand/model/year senza dover cliccare Cerca due
-      // volte. La OTP per anno < 2020 viene richiesta dopo, ma il
-      // veicolo e' gia' visualizzato.
-      //
-      // BUG FIX 2026-05-15 (2): estrai l'anno con regex (gestisce
-      // "2022", "2022-01-15", "01/2022", ecc. — OpenAPI a volte ritorna
-      // formati diversi). Se proprio non c'e' anno, segna 'N/D' invece
-      // di stringa vuota cosi' la validation al save NON ti rimanda a
-      // Cerca in loop. Il gate OTP gestisce comunque il caso "anno
-      // sconosciuto" come pre-2020 (richiede approvazione).
-      const yearRaw = String(data.year || '').trim()
-      const yearMatch = yearRaw.match(/(19|20)\d{2}/)
-      const yearForForm = yearMatch ? yearMatch[0] : (yearRaw || 'N/D')
-      // BUG FIX 2026-05-15 (3): se OpenAPI non ritorna brand/model
-      // (succede su alcune targhe), usa 'N/D' invece di stringa vuota,
-      // altrimenti la validation al save vede brand vuoto → "Clicca
-      // Cerca" → loop infinito. La presenza di QUALSIASI valore (anche
-      // 'N/D') segnala che la lookup è stata effettuata.
-      const brandForForm = (data.brand && String(data.brand).trim()) || 'N/D'
-      const modelForForm = (data.model && String(data.model).trim()) || ''
-      setFormData(prev => ({
-        ...prev,
-        cauzione_targa_brand: brandForForm,
-        cauzione_targa_model: modelForForm,
-        cauzione_targa_year: yearForForm,
-      }))
-      toast.success(`${brandForForm} ${modelForForm} (${yearForForm}) trovato`)
-
-      const year = yearMatch ? parseInt(yearMatch[0]) : NaN
-      if (isNaN(year) || year < 2020) {
-        if (!hasOverride('vehicle_year_too_old')) {
-          setOverrideDetails(buildOverrideDetailsBase([
-            { label: 'Motivo richiesta', value: 'Veicolo cauzione immatricolato prima del 2020' },
-            { label: 'Targa cauzione', value: formData.cauzione_targa },
-            { label: 'Veicolo cauzione', value: `${data.brand || ''} ${data.model || ''}`.trim() || '—' },
-            { label: 'Anno immatricolazione', value: String(data.year || '?') },
-          ]))
-          requestOverride('vehicle_year_too_old', `Veicolo immatricolato nel ${data.year || '?'}: deve essere dal 2020 in poi per la cauzione.`)
-        }
-      }
+      applicaVeicoloCauzione(data, formData.cauzione_targa)
     } catch (err: unknown) {
       const _errMsg = err instanceof Error ? err.message : String(err)
       toast.error('Errore: ' + _errMsg)
@@ -12136,6 +12164,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
               <div className="mt-4">
                 {formData.cauzione_auto && (
                   <div className="space-y-4 animate-fadeIn">
+                    <CaricaLibretto customerId={formData.customer_id || null} onDati={applicaLibretto} />
                     {/* Targa Lookup */}
                     <div className="flex items-end gap-2">
                       <div className="flex-1">

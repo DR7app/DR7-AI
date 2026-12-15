@@ -97,7 +97,7 @@ async function fileToBase64(file: File): Promise<string> {
   })
 }
 
-async function compressImage(file: File, maxSizeKB = 4000, maxDim = 3000): Promise<string> {
+export async function compressImage(file: File, maxSizeKB = 4000, maxDim = 3000): Promise<string> {
   // Non-image files (PDF, etc): skip canvas compression, base64-encode raw.
   // Claude Vision supporta PDF nativamente via type=document.
   if (!file.type.startsWith('image/')) {
