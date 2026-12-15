@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import CalendarioGiorno from './CalendarioGiorno';
 import { formattaDataEu, rimettiCursore } from '../utils/dataEuMentreScrivi';
 
 interface EuropeanDateInputProps {
@@ -25,8 +26,9 @@ interface EuropeanDateInputProps {
  * EuropeanDateInput — DD/MM/YYYY text input + calendar popup.
  *
  * - Text field accepts DD/MM/YYYY typed input (auto-inserts slashes)
- * - Calendar icon on the left opens the browser's native date picker
- *   (visual calendar). Clicking a date fills the text field.
+ * - Clicking anywhere in the field opens our calendar (CalendarioGiorno), which
+ *   never takes the keyboard: the date can still be typed while it is open.
+ * - On touch devices the icon opens the phone's native date picker.
  * - Calls onChange with ISO format (YYYY-MM-DD) for the consuming form.
  */
 const EuropeanDateInput: React.FC<EuropeanDateInputProps> = ({
@@ -50,6 +52,7 @@ const EuropeanDateInput: React.FC<EuropeanDateInputProps> = ({
 }) => {
   const [displayValue, setDisplayValue] = useState('');
   const [isFocused, setIsFocused] = useState(false);
+  const [aperto, setAperto] = useState(false);
   const nativeRef = useRef<HTMLInputElement | null>(null);
   const testoRef = useRef<HTMLInputElement | null>(null);
   // 17/09/2026 (direzione): il calendario del browser si apre sotto l'elemento
@@ -103,6 +106,8 @@ const EuropeanDateInput: React.FC<EuropeanDateInputProps> = ({
         // intervallo veniva scartata in silenzio (il campo non si aggiornava e
         // nessuno capiva perche'): regola direzione = mai bloccare, si segnala.
         onChange(isoDate);
+        // Data scritta per intero: il calendario non serve piu'.
+        setAperto(false);
       }
     } else if (formatted === '') {
       onChange('');
@@ -116,6 +121,7 @@ const EuropeanDateInput: React.FC<EuropeanDateInputProps> = ({
 
   const handleBlur = () => {
     setIsFocused(false);
+    setAperto(false);
     if (displayValue.length > 0 && displayValue.length < 10) {
       setDisplayValue('');
       onChange('');
@@ -157,6 +163,7 @@ const EuropeanDateInput: React.FC<EuropeanDateInputProps> = ({
     nativeRef.current?.blur();
     testoRef.current?.blur();
     setIsFocused(false);
+    setAperto(false);
     setDisplayValue(iso ? isoToEuropean(iso) : '');
     onChange(iso);
   };
@@ -197,11 +204,16 @@ const EuropeanDateInput: React.FC<EuropeanDateInputProps> = ({
         onChange={handleInputChange}
         onFocus={handleFocus}
         onBlur={handleBlur}
-        // 23/09/2026 (direzione): il clic sul testo NON apre piu' il calendario.
-        // Il calendario del browser prende la tastiera appena si apre, quindi
-        // le cifre digitate finivano li' e non si poteva piu' scrivere la data
-        // a mano (scheda cliente, documenti, ritiro/riconsegna). Il testo si
-        // scrive, il calendario si apre dall'icona a sinistra (05/10/2026, direzione: prima era a destra, lontana dalla data).
+        // 15/12/2026 (direzione): il calendario si apre cliccando OVUNQUE nel
+        // campo, non solo sull'icona. E' il nostro, non quello del browser che
+        // rubava la tastiera (23/09/2026): la data si puo' sempre scrivere.
+        onClick={() => { if (!readOnly && !disabled) setAperto(true); }}
+        onKeyDown={(e) => {
+          if (aperto && e.key === 'Escape') {
+            e.stopPropagation();
+            setAperto(false);
+          }
+        }}
         placeholder={placeholder}
         required={required}
         disabled={disabled}
@@ -214,7 +226,7 @@ const EuropeanDateInput: React.FC<EuropeanDateInputProps> = ({
         aria-label={ariaLabel}
         maxLength={10}
         inputMode="numeric"
-        className={`${className}${outOfRange ? ' ring-1 ring-orange-400' : ''}`}
+        className={`${className} cursor-pointer focus:cursor-text${outOfRange ? ' ring-1 ring-orange-400' : ''}`}
       />
       {/* Icona calendario — solo grafica: il tocco lo prende l'input nativo qui
           sotto (pointer-events-none, altrimenti su mobile intercetterebbe il tap). */}
@@ -229,7 +241,8 @@ const EuropeanDateInput: React.FC<EuropeanDateInputProps> = ({
       {/* Input nativo TRASPARENTE sopra l'icona: e' lui a ricevere il tocco, cosi'
           iOS/Android aprono il loro date picker senza passare da showPicker()
           (che da mobile non apriva niente). Copre solo la zona dell'icona, il
-          resto del campo resta digitabile in GG/MM/AAAA. */}
+          resto del campo resta digitabile in GG/MM/AAAA.
+          Solo su touch: col mouse il clic passa al testo e apre il nostro. */}
       <input
         ref={nativeRef}
         type="date"
@@ -240,8 +253,18 @@ const EuropeanDateInput: React.FC<EuropeanDateInputProps> = ({
         tabIndex={-1}
         aria-label="Apri calendario"
         title="Apri calendario"
-        className="dr7-data-nascosta absolute left-0 top-0 h-full w-9 opacity-0 cursor-pointer disabled:cursor-not-allowed"
+        className="dr7-data-nascosta absolute left-0 top-0 h-full w-9 opacity-0 cursor-pointer disabled:cursor-not-allowed pointer-events-none [@media(pointer:coarse)]:pointer-events-auto"
       />
+      {aperto && (
+        <CalendarioGiorno
+          key={value}
+          ancora={testoRef}
+          valore={value}
+          min={min}
+          max={max}
+          onScegli={applicaDataDalCalendario}
+        />
+      )}
     </div>
   );
 };

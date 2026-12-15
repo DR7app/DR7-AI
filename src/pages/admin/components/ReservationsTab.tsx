@@ -141,6 +141,7 @@ import {
 import { useRentalConfig } from '../../../hooks/useRentalConfig'
 import { buildConfigOverlay, getVehicleSforoOverride } from '../../../utils/configOverlay'
 import { getKmIncluded, getUnlimitedKmPrice as getUnlimitedKmPriceFromConfig, getInsuranceOptions as getInsuranceOptionsFromConfig, getInsuranceNameById, getInsuranceOptionById, isRcaInsurance, getDeliveryPricePerKmForCategory } from '../../../utils/configLookup'
+import { ricalcolaCosto } from '../../../utils/costoTragitto'
 import { kmFromDR7Office } from '../../../utils/dr7Distance'
 import { resolvePacchetti } from '../../../utils/pacchettiResolver'
 // 2026-08: il gate auto-fattura per metodo di pagamento vive SOLO nel server
@@ -3113,6 +3114,32 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     const cat = String(v?.category || '').toLowerCase().trim() || null
     return getDeliveryPricePerKmForCategory(rentalConfig, cat)
   }, [vehicles, formData.vehicle_id, rentalConfig])
+
+  // 15/12/2026 (direzione): cambiando veicolo dopo aver scelto l'indirizzo, il
+  // costo calcolato segue la nuova tariffa (vedi utils/costoTragitto.ts). Vale
+  // solo per l'indirizzo scelto in questa schermata: una prenotazione riaperta
+  // tiene il suo prezzo.
+  const tragittoRef = useRef<Partial<Record<'delivery' | 'pickup', { via: string; km: number; tariffa: number }>>>({})
+  useEffect(() => {
+    const tariffa = deliveryRateForSelectedVehicle
+    if (tariffa == null) return
+    const nuovo = (verso: 'delivery' | 'pickup', via: string, costo: string) => {
+      const t = tragittoRef.current[verso]
+      return t && t.via === via ? ricalcolaCosto(costo, t.km, t.tariffa, tariffa) : null
+    }
+    const consegna = nuovo('delivery', formData.delivery_street, formData.delivery_fee)
+    const ritiro = nuovo('pickup', formData.pickup_street, formData.pickup_fee)
+    if (consegna != null) tragittoRef.current.delivery!.tariffa = tariffa
+    if (ritiro != null) tragittoRef.current.pickup!.tariffa = tariffa
+    if (consegna == null && ritiro == null) return
+    setFormData(prev => ({
+      ...prev,
+      ...(consegna != null ? { delivery_fee: consegna } : {}),
+      ...(ritiro != null ? { pickup_fee: ritiro } : {}),
+    }))
+  // Solo al cambio di tariffa: gli altri campi si leggono com'erano in quel momento.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deliveryRateForSelectedVehicle])
 
   const [userEmail, setUserEmail] = useState<string | null>(null)
 
@@ -11210,6 +11237,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                           : 0
                         const rate = deliveryRateForSelectedVehicle ?? 0
                         const fee = km * rate
+                        if (fee > 0) tragittoRef.current.delivery = { via: parts.street || parts.full, km, tariffa: rate }
+                        else delete tragittoRef.current.delivery
                         setFormData(prev => ({
                           ...prev,
                           delivery_street: parts.street || parts.full,
@@ -11331,6 +11360,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                           : 0
                         const rate = deliveryRateForSelectedVehicle ?? 0
                         const fee = km * rate
+                        if (fee > 0) tragittoRef.current.pickup = { via: parts.street || parts.full, km, tariffa: rate }
+                        else delete tragittoRef.current.pickup
                         setFormData(prev => ({
                           ...prev,
                           pickup_street: parts.street || parts.full,

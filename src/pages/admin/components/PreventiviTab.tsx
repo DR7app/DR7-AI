@@ -15,6 +15,7 @@ import { appendPreventivoEvent } from '../../../utils/preventivoEvents'
 import { useRentalConfig } from '../../../hooks/useRentalConfig'
 import { buildConfigOverlay } from '../../../utils/configOverlay'
 import { getKmIncluded, getInsuranceOptions, getUnlimitedKmPrice, getDeliveryPricePerKmForCategory } from '../../../utils/configLookup'
+import { costoTragitto, eCostoCalcolato, ricalcolaCosto, tariffaSalvata } from '../../../utils/costoTragitto'
 import { resolvePacchetti } from '../../../utils/pacchettiResolver'
 import { giorniDiAddebitoDaCampi } from '../../../utils/giorniAddebito'
 import type { RentalConfig } from '../../../types/rentalConfig'
@@ -709,6 +710,12 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
     // delivery.price_per_km della Centralina Pro (default €3/km).
     delivery_km: 0,
     pickup_km: 0,
+    // Tariffa €/km con cui e' stato calcolato il costo (null = scritto a mano)
+    // e veicolo del preventivo riaperto: finche' non cambia, il prezzo gia'
+    // proposto al cliente resta quello.
+    delivery_tariffa: null as number | null,
+    pickup_tariffa: null as number | null,
+    veicolo_salvato: '',
     // Experience services: id → quantity
     experience_services: {} as Record<string, number>,
     // Per-km services: id → { km, pricePerKm } typed by the operator at quote time
@@ -1007,6 +1014,28 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
     [rentalConfig, proCategoryKey]
   )
   const deliveryRateMissing = deliveryRateForVehicle == null
+
+  // 15/12/2026 (direzione): cambiando veicolo (o tariffa in Centralina) il
+  // costo gia' calcolato segue la nuova tariffa. Vedi utils/costoTragitto.ts.
+  const veicoloTariffa = selectedVehicle?.id || ''
+  useEffect(() => {
+    if (!veicoloTariffa || deliveryRateForVehicle == null) return
+    setForm(prev => {
+      if (prev.vehicle_id !== veicoloTariffa) return prev
+      // Preventivo riaperto, stesso veicolo: resta il prezzo gia' proposto.
+      if (prev.veicolo_salvato === veicoloTariffa) return prev
+      const consegna = ricalcolaCosto(prev.delivery_fee, prev.delivery_km, prev.delivery_tariffa, deliveryRateForVehicle)
+      const ritiro = ricalcolaCosto(prev.pickup_fee, prev.pickup_km, prev.pickup_tariffa, deliveryRateForVehicle)
+      if (consegna == null && ritiro == null && !prev.veicolo_salvato) return prev
+      return {
+        ...prev,
+        // Il veicolo e' cambiato: da qui in poi il prezzo segue sempre.
+        veicolo_salvato: '',
+        ...(consegna != null ? { delivery_fee: consegna, delivery_tariffa: deliveryRateForVehicle } : {}),
+        ...(ritiro != null ? { pickup_fee: ritiro, pickup_tariffa: deliveryRateForVehicle } : {}),
+      }
+    })
+  }, [veicoloTariffa, deliveryRateForVehicle])
 
   // 02/09/2026 — l'etichetta della categoria del mezzo scelto, mostrata nel
   // blocco Itinerario accanto alla tariffa: l'id da solo non si legge
@@ -2584,6 +2613,8 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
           pickup_address: form.pickup_address,
           delivery_km: form.delivery_km,
           pickup_km: form.pickup_km,
+          delivery_tariffa: eCostoCalcolato(form.delivery_fee, form.delivery_km, form.delivery_tariffa) ? form.delivery_tariffa : null,
+          pickup_tariffa: eCostoCalcolato(form.pickup_fee, form.pickup_km, form.pickup_tariffa) ? form.pickup_tariffa : null,
           experience_services: form.experience_services,
           experience_km_quotes: form.experience_km_quotes,
           // 2026-05-16: pacchetti KM cumulativi (multi-select). Persistiti
@@ -2738,6 +2769,9 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
       pickup_address: extras.pickup_address || '',
       delivery_km: Number(extras.delivery_km) || 0,
       pickup_km: Number(extras.pickup_km) || 0,
+      delivery_tariffa: tariffaSalvata(extras.delivery_tariffa, Number(extras.delivery_fee) || 0, Number(extras.delivery_km) || 0, rentalConfig.delivery?.by_category),
+      pickup_tariffa: tariffaSalvata(extras.pickup_tariffa, Number(extras.pickup_fee) || 0, Number(extras.pickup_km) || 0, rentalConfig.delivery?.by_category),
+      veicolo_salvato: p.vehicle_id || '',
       experience_services: extras.experience_services || {},
       experience_km_quotes: (extras.experience_km_quotes || {}) as KmQuoteMap,
       // Preventivi salvati prima dell'itinerario non hanno la chiave: si
@@ -2784,6 +2818,9 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
       pickup_address: '',
       delivery_km: 0,
       pickup_km: 0,
+      delivery_tariffa: null,
+      pickup_tariffa: null,
+      veicolo_salvato: '',
       experience_services: {},
       experience_km_quotes: {},
       itinerario: itinerarioVuoto(),
@@ -6125,6 +6162,7 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
                     delivery_address: parts.full,
                     delivery_km: km,
                     delivery_fee: fee > 0 ? fee.toFixed(2) : prev.delivery_fee,
+                    delivery_tariffa: fee > 0 ? rate : null,
                   }))
                 }}
               />
@@ -6155,6 +6193,19 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
                   placeholder="0"
                 />
               </div>
+              {costoTragitto(form.delivery_km, deliveryRateForVehicle) > 0 && !eCostoCalcolato(form.delivery_fee, form.delivery_km, deliveryRateForVehicle) && (
+                <button
+                  type="button"
+                  onClick={() => setForm(prev => ({
+                    ...prev,
+                    delivery_fee: costoTragitto(prev.delivery_km, deliveryRateForVehicle).toFixed(2),
+                    delivery_tariffa: deliveryRateForVehicle,
+                  }))}
+                  className="text-left text-[11px] text-amber-400 underline"
+                >
+                  Da Centralina sono {formatEur(costoTragitto(form.delivery_km, deliveryRateForVehicle))}: usa questo prezzo
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -6198,6 +6249,7 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
                     pickup_address: parts.full,
                     pickup_km: km,
                     pickup_fee: fee > 0 ? fee.toFixed(2) : prev.pickup_fee,
+                    pickup_tariffa: fee > 0 ? rate : null,
                   }))
                 }}
               />
@@ -6228,6 +6280,19 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
                   placeholder="0"
                 />
               </div>
+              {costoTragitto(form.pickup_km, deliveryRateForVehicle) > 0 && !eCostoCalcolato(form.pickup_fee, form.pickup_km, deliveryRateForVehicle) && (
+                <button
+                  type="button"
+                  onClick={() => setForm(prev => ({
+                    ...prev,
+                    pickup_fee: costoTragitto(prev.pickup_km, deliveryRateForVehicle).toFixed(2),
+                    pickup_tariffa: deliveryRateForVehicle,
+                  }))}
+                  className="text-left text-[11px] text-amber-400 underline"
+                >
+                  Da Centralina sono {formatEur(costoTragitto(form.pickup_km, deliveryRateForVehicle))}: usa questo prezzo
+                </button>
+              )}
             </div>
           )}
         </div>
