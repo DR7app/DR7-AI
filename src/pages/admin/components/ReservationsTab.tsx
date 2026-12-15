@@ -23,7 +23,7 @@ import PianoRateBox from './PianoRateBox'
 import { creaPianoRate, chiediNuovaCarta, type BozzaPianoRate } from '../../../utils/creaPianoRate'
 import { erroreIban } from '../../../utils/ibanRate'
 import { soloRca } from '../../../utils/clausolaKasko'
-import { intestatarioEIlCliente, type DatiLibretto } from '../../../utils/libretto'
+import { intestatarioEIlCliente, postoGarante, proprietarioNelGarante, senzaGarante, type DatiLibretto } from '../../../utils/libretto'
 import CaricaLibretto from './CaricaLibretto'
 import Paginazione from './Paginazione'
 import { isNexiPayByLink, isCreditWallet, isContanti } from '../../../utils/paymentMethodMatchers'
@@ -2448,6 +2448,22 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     }
   }, [formData.garante_customer_id, newGaranteMode])
 
+  // 15/12/2026 (direzione): il proprietario del veicolo in cauzione, se non e'
+  // il cliente, e' anche un "Garante / Fideiussore Solidale" (la sola parte
+  // garanti stampata sul contratto). `n` = posto; `creato` = messo dal
+  // libretto: se il veicolo non serve piu' o e' del cliente, si toglie.
+  const [garanteVeicolo, setGaranteVeicolo] = useState<{ n: number; creato: boolean } | null>(null)
+  useEffect(() => {
+    if (!garanteVeicolo) return
+    if (!formData.cauzione_auto || formData.cauzione_proprietario_tipo !== 'diverso') {
+      if (garanteVeicolo.creato) setFormData(prev => senzaGarante(prev, garanteVeicolo.n))
+      setGaranteVeicolo(null)
+      return
+    }
+    const cambi = proprietarioNelGarante(formData, garanteVeicolo.n)
+    if (cambi) setFormData(prev => ({ ...prev, ...cambi }))
+  }, [garanteVeicolo, formData])
+
   /** Dati del veicolo in cauzione nel modulo, da targa o da libretto, con il controllo sull'anno. */
   function applicaVeicoloCauzione(data: { brand?: string; model?: string; year?: string | number }, targa: string) {
     // BUG FIX 2026-05-15: popola SUBITO i dati del veicolo cosi'
@@ -2498,12 +2514,27 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   function applicaLibretto(d: DatiLibretto) {
     applicaVeicoloCauzione({ brand: d.marca, model: d.modello, year: d.anno }, d.targa)
     const i = d.intestatario
-    const eIlCliente = intestatarioEIlCliente(i, customers.find(c => c.id === formData.customer_id))
+    const cliente = newCustomerMode
+      ? { full_name: `${newCustomerData.nome || ''} ${newCustomerData.cognome || ''}`.trim() || newCustomerData.denominazione, codice_fiscale: newCustomerData.codice_fiscale }
+      : customers.find(c => c.id === formData.customer_id)
+    const eIlCliente = intestatarioEIlCliente(i, cliente)
     if (eIlCliente) { setFormData(prev => ({ ...prev, cauzione_proprietario_tipo: 'guidatore' })); return }
-    if (eIlCliente === null) { toast('Proprietario non riconosciuto: controllalo a mano.', { duration: 6000 }); return }
+    if (eIlCliente === null) {
+      toast(cliente ? 'Nome del proprietario non letto: controllalo a mano.' : 'Scegli prima il cliente, poi ricarica il libretto: serve per capire se il veicolo e\' suo.', { duration: 8000 })
+      return
+    }
+    // Posto: quello del libretto di prima, del garante con lo stesso nome, del
+    // proprietario precedente (veicolo cambiato), oppure il primo libero.
+    const gia = postoGarante(formData, `${i.nome} ${i.cognome}`)
+      || (formData.cauzione_proprietario_tipo === 'diverso' ? postoGarante(formData, `${formData.garante_nome} ${formData.garante_cognome}`) : null)
+    const libero = ([1, 2, 3] as const).find(n => n > formData.garante_count || !formData[`garante_${n}_nome_cognome`].trim())
+    const posto = garanteVeicolo || (gia ? { n: gia, creato: false } : libero ? { n: libero, creato: true } : null)
+    if (!posto) toast.error('Ci sono gia\' 3 garanti: il proprietario del veicolo non e\' stato aggiunto.', { duration: 8000 })
+    setGaranteVeicolo(posto)
     setNewGaranteMode(true)
     setFormData(prev => ({
       ...prev,
+      garante_count: Math.max(prev.garante_count, posto?.n || 0) as 0 | 1 | 2 | 3,
       cauzione_proprietario_tipo: 'diverso',
       garante_customer_id: '',
       garante_nome: i.nome, garante_cognome: i.cognome, garante_codice_fiscale: i.codiceFiscale, garante_sesso: '',
@@ -2511,7 +2542,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       garante_birth_date: i.dataNascita, garante_birth_place: i.luogoNascita, garante_birth_provincia: i.provinciaNascita,
       garante_phone: '', garante_email: '',
     }))
-    toast('Il veicolo e\' di un\'altra persona: completa i dati del proprietario.', { duration: 6000 })
+    toast('Il veicolo e\' di un\'altra persona: aggiunta come garante. Completa i suoi dati sotto la cauzione.', { duration: 6000 })
   }
 
   async function handleLookupCauzioneTarga() {
@@ -5461,6 +5492,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     // only fields actually modified by the operator (not parsing/format
     // differences between booking_details shapes and the form's keys).
     editFormSnapshotRef.current = editSnap
+    setGaranteVeicolo(null)
     editingBookingRef.current = booking
     // 04/11/2026: prevendita gia' legata a questa prenotazione (la ricarica
     // l'effetto delle prevendite; aprirla non ricalcola il totale).
@@ -9494,6 +9526,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   }
 
   function resetForm() {
+    setGaranteVeicolo(null)
     bozzaRateRef.current = null
     setRateBoxSessione(n => n + 1)
     setCustomerTier(null)
@@ -10858,35 +10891,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                   const fk = (suffix: GS) => `garante_${n}_${suffix}` as keyof typeof formData
                   const val = (suffix: GS) => String(formData[fk(suffix)] ?? '')
                   const removeGuarantor = () => {
-                    // Rimuovi la card N: shifta le successive in giu' (N+1 -> N)
-                    // cosi' i field names restano coerenti dopo il delete.
-                    setFormData(prev => {
-                      const next = { ...prev }
-                      if (n === 1) {
-                        for (const f of GUARANTOR_SUFFIXES) {
-                          const k1 = `garante_1_${f}` as keyof typeof prev
-                          const k2 = `garante_2_${f}` as keyof typeof prev
-                          const k3 = `garante_3_${f}` as keyof typeof prev
-                          ;(next as Record<string, unknown>)[k1] = prev[k2]
-                          ;(next as Record<string, unknown>)[k2] = prev[k3]
-                          ;(next as Record<string, unknown>)[k3] = ''
-                        }
-                      } else if (n === 2) {
-                        for (const f of GUARANTOR_SUFFIXES) {
-                          const k2 = `garante_2_${f}` as keyof typeof prev
-                          const k3 = `garante_3_${f}` as keyof typeof prev
-                          ;(next as Record<string, unknown>)[k2] = prev[k3]
-                          ;(next as Record<string, unknown>)[k3] = ''
-                        }
-                      } else {
-                        for (const f of GUARANTOR_SUFFIXES) {
-                          const k3 = `garante_3_${f}` as keyof typeof prev
-                          ;(next as Record<string, unknown>)[k3] = ''
-                        }
-                      }
-                      next.garante_count = Math.max(0, prev.garante_count - 1) as 0 | 1 | 2 | 3
-                      return next
-                    })
+                    setFormData(prev => senzaGarante(prev, n))
+                    setGaranteVeicolo(g => !g || g.n === n ? null : g.n > n ? { ...g, n: g.n - 1 } : g)
                   }
                   return (
                     <div key={`guarantor-card-${n}`} className="rounded-lg border border-theme-border bg-theme-bg-primary overflow-hidden">

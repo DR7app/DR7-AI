@@ -54,3 +54,51 @@ export function intestatarioEIlCliente(i: DatiLibretto['intestatario'], cliente:
   const scheda = parole(cliente.full_name || '')
   return letto && scheda ? letto === scheda : null
 }
+
+/**
+ * Il proprietario del veicolo in cauzione e' anche un garante del contratto:
+ * il modello stampa solo garante_1..3 ("Garante / Fideiussore Solidale").
+ */
+const CAMPI_GARANTE = {
+  codice_fiscale: 'garante_codice_fiscale', sesso: 'garante_sesso', indirizzo: 'garante_indirizzo', cap: 'garante_cap',
+  citta: 'garante_citta', provincia: 'garante_provincia', data_nascita: 'garante_birth_date', citta_nascita: 'garante_birth_place',
+  provincia_nascita: 'garante_birth_provincia', telefono: 'garante_phone', email: 'garante_email',
+} as const
+type Modulo = Record<string, unknown>
+const campo = (f: Modulo, k: string) => String(f[k] ?? '').trim()
+
+export const stessoNome = (a: string, b: string) => parole(a) !== '' && parole(a) === parole(b)
+
+/** Posto (1-3) in cui c'e' gia' un garante con questo nome, o null. */
+export function postoGarante(f: Modulo, nome: string): number | null {
+  for (let n = 1; n <= (Number(f.garante_count) || 0); n++) if (stessoNome(campo(f, `garante_${n}_nome_cognome`), nome)) return n
+  return null
+}
+
+/**
+ * Copia il proprietario nel garante `n`. Stessa persona = i campi vuoti non
+ * cancellano quelli gia' presenti; persona diversa = si riscrive tutto, cosi'
+ * non restano dati di un altro. Ritorna solo le differenze, null se nessuna.
+ */
+export function proprietarioNelGarante(f: Modulo, n: number): Record<string, string> | null {
+  const nome = `${campo(f, 'garante_nome')} ${campo(f, 'garante_cognome')}`.trim()
+  if (!nome) return null
+  const stessa = stessoNome(nome, campo(f, `garante_${n}_nome_cognome`))
+  const out: Record<string, string> = {}
+  if (!stessa) out[`garante_${n}_nome_cognome`] = nome
+  for (const [suffisso, origine] of Object.entries(CAMPI_GARANTE)) {
+    const v = campo(f, origine)
+    if ((v || !stessa) && v !== campo(f, `garante_${n}_${suffisso}`)) out[`garante_${n}_${suffisso}`] = v
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** Toglie il garante `n`: i successivi scalano di un posto. */
+export function senzaGarante<T extends object>(modulo: T, n: number): T {
+  const f = { ...modulo } as Modulo
+  for (const s of ['nome_cognome', ...Object.keys(CAMPI_GARANTE)]) {
+    for (let k = n; k <= 3; k++) f[`garante_${k}_${s}`] = k < 3 ? f[`garante_${k + 1}_${s}`] : ''
+  }
+  f.garante_count = Math.max(0, (Number(f.garante_count) || 0) - 1)
+  return f as T
+}
