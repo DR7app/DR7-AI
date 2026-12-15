@@ -116,7 +116,7 @@ function nomeAssicurazioneNormalizzato(n: string | null | undefined): string {
   return String(n ?? '')
     .toLowerCase()
     .replace(/\([^)]*\)/g, ' ')
-    .replace(/kasko|compresa|inclusa/g, ' ')
+    .replace(/\b(no|senza)[\s-]*kasko\b|kasko|formula|compresa|inclusa/g, ' ')
     .replace(/[^a-z0-9]/g, '')
 }
 export function stessaAssicurazione(a: string | null | undefined, b: string | null | undefined): boolean {

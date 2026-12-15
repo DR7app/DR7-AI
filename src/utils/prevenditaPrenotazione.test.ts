@@ -50,6 +50,8 @@ describe('prevendite nel gestionale', () => {
   })
   it('stessa assicurazione per nome ripulito', () => {
     expect(stessaAssicurazione('RCA Compresa (no Kasko)', 'RCA')).toBe(true)
+    expect(stessaAssicurazione('No kasko - RCA', 'RCA')).toBe(true)
+    expect(stessaAssicurazione('No kasko - RCA', 'Kasko Base')).toBe(false)
     expect(stessaAssicurazione('Kasko Full', 'Kasko Base')).toBe(false)
   })
 })

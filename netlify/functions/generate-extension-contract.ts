@@ -191,7 +191,7 @@ export const handler: Handler = async (event) => {
                 // ("KASKO_BASE") invece del codice Centralina: si cerca anche
                 // per nome normalizzato, partendo dall'id stesso.
                 const normalizza = (v: unknown) => String(v ?? '')
-                    .toLowerCase().replace(/kasko|compresa|\(.*?\)/g, '').replace(/[^a-z0-9]/g, '').trim()
+                    .toLowerCase().replace(/\(.*?\)|\b(no|senza)[\s-]*kasko\b|kasko|formula|compresa/g, '').replace(/[^a-z0-9]/g, '').trim()
                 const cercato = normalizza(insuranceOptionId.replace(/_/g, ' '))
                 if (Array.isArray(categorie)) {
                     for (const cat of categorie as Record<string, unknown>[]) {

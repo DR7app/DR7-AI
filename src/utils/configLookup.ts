@@ -4,6 +4,7 @@
  * IMPORTANT: Keep in sync with website copy at utils/configLookup.ts
  */
 
+import { soloRca } from './clausolaKasko'
 import type { RentalConfig, InsuranceOption, ExperienceService, DepositOption, DriverTier } from '../types/rentalConfig'
 
 /** Resolve a category lookup against its alias set (handles "supercars"/"exotic" rename). */
@@ -139,7 +140,7 @@ export function getNoCauzioneSurcharge(config: RentalConfig): number {
 export function isRcaInsurance(config: RentalConfig | null | undefined, insuranceId: string): boolean {
   const opt = getInsuranceOptionById(config, insuranceId)
   if (!opt) return false
-  return /^\s*rca\b/i.test(opt.name || '')
+  return soloRca(opt.name || '')
 }
 
 /** Check if no cauzione is available for a given tier + insurance */

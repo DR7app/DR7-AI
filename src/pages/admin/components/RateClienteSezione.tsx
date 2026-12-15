@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../../supabaseClient'
+import { pianiSuConto } from '../../../utils/ibanRate'
+import { formatIbanGroups } from '../../../utils/ibanValidation'
 import CambiaCartaRate from './CambiaCartaRate'
 import StatoRata, { dataRata as dataIt, euroRata as euro } from './StatoRata'
 
@@ -29,6 +31,7 @@ interface PianoScheda {
   firma_inviata_at: string | null
   firma_errore: string | null
   documento_url: string | null
+  iban?: string | null
 }
 interface RataScheda {
   id: string
@@ -73,6 +76,8 @@ export default function RateClienteSezione({ customerId, userId }: {
     const { data: rate } = await supabase.from('booking_rate')
       .select('id, piano_id, numero, scadenza, importo_cents, stato, contract_id, carta_esito, link_inviato_at, pagata_con, pagata_at')
       .in('piano_id', miei.map(p => p.id)).order('numero')
+    const suConto = await pianiSuConto(supabase, miei.map(p => p.id)).catch(() => new Map<string, string>())
+    for (const p of miei) p.iban = suConto.get(p.id) || null
     setDati({ piani: miei, rate: (rate || []) as RataScheda[], pren })
   }, [customerId, userId])
 
@@ -94,19 +99,25 @@ export default function RateClienteSezione({ customerId, userId }: {
         {[...pratiche.entries()].map(([numero, piani]) => {
           const attivi = piani.filter(p => p.stato === 'attivo')
           const riferimento = piani[0].riferimento_mandato
-          const cartaPiano = attivi[0] || piani[0]
-          const rateDaPagare = dati.rate.filter(r => attivi.some(p => p.id === r.piano_id) && r.stato === 'da_pagare')
+          // I piani su IBAN non hanno carta: "Cambia carta" riguarda gli altri.
+          const suCarta = attivi.filter(p => !p.iban)
+          const cartaPiano = suCarta[0] || attivi[0] || piani[0]
+          const iban = [...new Set(attivi.map(p => p.iban).filter(Boolean) as string[])]
+          const rateDaPagare = dati.rate.filter(r => suCarta.some(p => p.id === r.piano_id) && r.stato === 'da_pagare')
           return (
             <div key={numero} className="bg-theme-bg-secondary border border-theme-border rounded-lg p-3 space-y-3">
               <div className="space-y-1">
                 <div className="text-sm font-medium text-theme-text-primary">Pratica n. {numero} · {riferimento}</div>
-                <div className="text-xs text-theme-text-muted">
+                {iban.map(i => (
+                  <div key={i} className="text-xs text-theme-text-muted">IBAN: <span className="text-theme-text-primary tabular-nums">{formatIbanGroups(i)}</span></div>
+                ))}
+                {!cartaPiano.iban && <div className="text-xs text-theme-text-muted">
                   Carta: <span className="text-theme-text-primary">{cartaPiano.carta_etichetta || (cartaPiano.contract_id ? 'carta salvata' : 'quella del primo pagamento con link')}</span>
-                </div>
-                {attivi.length > 0 && rateDaPagare.length > 0 && (
+                </div>}
+                {suCarta.length > 0 && rateDaPagare.length > 0 && (
                   <CambiaCartaRate
-                    pianoId={attivi[0].id}
-                    pianiPratica={attivi.map(p => p.id)}
+                    pianoId={suCarta[0].id}
+                    pianiPratica={suCarta.map(p => p.id)}
                     customerId={customerId || null}
                     cartaAttuale={cartaPiano.contract_id}
                     onCambiata={() => { void carica() }}
@@ -142,7 +153,7 @@ export default function RateClienteSezione({ customerId, userId }: {
                             <span className="w-12">Rata {r.numero}</span>
                             <span className="w-20 tabular-nums">{dataIt(r.scadenza)}</span>
                             <span className="w-24 text-right tabular-nums">{euro(r.importo_cents)}</span>
-                            <span className="min-w-0 break-words"><StatoRata r={r} /></span>
+                            <span className="min-w-0 break-words"><StatoRata r={{ ...r, iban: p.iban }} /></span>
                           </div>
                         ))}
                       </div>

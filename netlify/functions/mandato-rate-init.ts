@@ -1,9 +1,11 @@
 import type { Handler } from '@netlify/functions'
 import { createClient } from '@supabase/supabase-js'
+import crypto from 'crypto'
 import { corsHeaders } from './cors-headers'
 import { requireAuth } from './require-auth'
 import { creaMandatoRatePdf, type DatiMandatoPdf } from './utils/mandatoRatePdf'
 import { percorsoStorage } from '../../src/utils/percorsoStorage'
+import { formatIbanGroups } from '../../src/utils/ibanValidation'
 import { GIORNI_SETTIMANA, type Frequenza } from '../../src/utils/pianoRate'
 
 const supabase = createClient(process.env.VITE_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -13,7 +15,7 @@ const BASE_URL = () => process.env.URL || 'https://platform.dr7ai.com'
  * PAGAMENTO A RATE — il contratto del piano (11/12/2026, direzione).
  *
  * Compila "Autorizzazione all'addebito automatico" (Mod. SDD-01 rev. 4, parte
- * B · Carta di pagamento) con i dati della pratica e lo manda in firma con
+ * B · Carta di pagamento, o parte A · Conto corrente se il piano ha un IBAN) con i dati della pratica e lo manda in firma con
  * DR7 Trust (document-sign-init, stesso giro dei documenti della tab DR7
  * Trust): il cliente firma ogni pagina e l'approvazione specifica; il
  * Creditore e' gia' stampato (Ilenia Campagnola per DR7 S.p.A.).
@@ -135,6 +137,9 @@ export const handler: Handler = async (event) => {
       tipoContratto: 'Noleggio',
       debitore: { nome, indirizzo, cfPiva, email, telefono },
       veicolo: { marcaModello: b.vehicle_name || v?.display_name || '', targa: b.vehicle_plate || v?.plate || '', telaio },
+      conto: piano.iban
+        ? { iban: formatIbanGroups(piano.iban), bic: piano.iban_bic || '', titolare: piano.iban_titolare || '', titolareCf: piano.iban_titolare_cf || '' }
+        : null,
       cadenza: CADENZA[piano.frequenza as Frequenza] || piano.frequenza,
       giorni: giorniAddebito(piano.frequenza, piano.giorno, piano.giorno2),
       nRate: String(rate.length),
@@ -148,7 +153,7 @@ export const handler: Handler = async (event) => {
     }
     const { bytes, posizioniFirma } = await creaMandatoRatePdf(dati)
 
-    const percorso = percorsoStorage(`mandati-rate/${piano.riferimento_mandato}_${Date.now()}.pdf`)
+    const percorso = percorsoStorage(`mandati-rate/${piano.riferimento_mandato}_${Date.now()}${piano.iban ? `_${crypto.randomUUID()}` : ''}.pdf`)
     const { error: eUp } = await supabase.storage.from('contracts').upload(percorso, bytes, { contentType: 'application/pdf', upsert: false })
     if (eUp) throw new Error('Upload del PDF non riuscito: ' + eUp.message)
     const documentoUrl = supabase.storage.from('contracts').getPublicUrl(percorso).data.publicUrl

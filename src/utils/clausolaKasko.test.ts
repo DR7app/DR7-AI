@@ -17,6 +17,8 @@ describe('soloRca', () => {
   it('riconosce le opzioni senza Kasko dal nome', () => {
     expect(soloRca('RCA')).toBe(true)
     expect(soloRca('RCA Compresa (no Kasko)')).toBe(true)
+    expect(soloRca('No kasko - RCA')).toBe(true)
+    expect(soloRca('Kasko formula No Kasko - RCA')).toBe(true)
     expect(soloRca('Kasko Base')).toBe(false)
     expect(soloRca('Kasko DR7')).toBe(false)
   })

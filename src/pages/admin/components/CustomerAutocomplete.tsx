@@ -27,6 +27,8 @@ interface CustomerAutocompleteProps {
     placeholder?: string
     required?: boolean
     showCardInfoOnSelect?: boolean
+    /** Nome gia' scelto quando il modulo non tiene l'id (es. garante): resta scritto nel campo. */
+    testoScelto?: string
 }
 
 export default function CustomerAutocomplete({
@@ -35,7 +37,8 @@ export default function CustomerAutocomplete({
     onSelectCustomer,
     placeholder = 'Cerca cliente per nome, email o telefono...',
     required = true,
-    showCardInfoOnSelect = false
+    showCardInfoOnSelect = false,
+    testoScelto = ''
 }: CustomerAutocompleteProps) {
     const [cardInfoCustomer, setCardInfoCustomer] = useState<{ id: string; email: string | null; phone: string | null } | null>(null)
     const [searchQuery, setSearchQuery] = useState('')
@@ -93,9 +96,9 @@ export default function CustomerAutocomplete({
             setSearchQuery(selectedCustomer.full_name || '')
         } else if (!isOpen) {
             // Only clear when dropdown is closed and no customer is selected
-            setSearchQuery('')
+            setSearchQuery(testoScelto)
         }
-    }, [selectedCustomer, isOpen])
+    }, [selectedCustomer, isOpen, testoScelto])
 
     // Close dropdown when clicking outside
     useEffect(() => {

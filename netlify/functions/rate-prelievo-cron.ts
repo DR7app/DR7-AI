@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { conSystemControl } from './utils/systemControl'
 import { registraRataPagata } from './utils/rate'
+import { pianiSuConto } from '../../src/utils/ibanRate'
 import { RATE_CONFIG_KEY, normalizzaConfigRate, oggiRoma, oraRoma, giorniTra, giornoDopo } from '../../src/utils/pianoRate'
 
 /**
@@ -19,6 +20,9 @@ import { RATE_CONFIG_KEY, normalizzaConfigRate, oggiRoma, oraRoma, giorniTra, gi
  *     sostituisce quelli in attesa).
  *  3. oltre i giorni di ritardo impostati: allarme staff (una volta).
  *  4. il giorno prima della rata: promemoria "tra 24 ore" (pro_rata_promemoria), una volta.
+ *
+ * Piano su IBAN (15/12/2026): niente carta e niente link, l'addebito lo fa la
+ * banca e la rata la segna lo staff (rata-incassata). Restano promemoria e allarme.
  *
  * Doppio addebito impossibile: la rata passa a 'in_lavorazione' con un UPDATE
  * condizionato PRIMA della chiamata a Nexi; chi non vince l'update salta.
@@ -189,6 +193,15 @@ const processHandler: Handler = async () => {
     return { statusCode: 200, body: JSON.stringify({ skipped: 'tabella_assente_o_errore' }) }
   }
 
+  // Se non si sa quali piani sono su IBAN non si addebita nulla: si riprova fra un'ora.
+  let suConto: Map<string, string>
+  try {
+    suConto = await pianiSuConto(supabase, (rate || []).map(r => r.piano_id))
+  } catch (e) {
+    console.error('[rate-prelievo] piani su IBAN non letti, giro saltato:', (e as { message?: string })?.message || e)
+    return { statusCode: 200, body: JSON.stringify({ skipped: 'piani_iban_non_letti' }) }
+  }
+
   const esiti = { pagate: 0, carte_rifiutate: 0, link: 0, allarmi: 0, promemoria: 0 }
   const prenotazioniGiaFatte = new Set<string>()
 
@@ -208,10 +221,11 @@ const processHandler: Handler = async () => {
     // 1) Carta: un tentativo al giorno finche' la rata non e' pagata.
     //    Esito sconosciuto (giro interrotto a meta') = niente piu' carta in
     //    automatico: non si sa se Nexi ha addebitato. Si va avanti col link.
+    const conIban = suConto.has(rata.piano_id)
     const giornoTentativo = rata.carta_tentata_at ? oggiRoma(new Date(rata.carta_tentata_at)) : null
     const cartaBloccata = String(rata.carta_esito || '').startsWith(ESITO_SCONOSCIUTO)
     let cartaRifiutataOggi = false
-    if (rata.contract_id && !cartaBloccata && giornoTentativo !== oggi) {
+    if (!conIban && rata.contract_id && !cartaBloccata && giornoTentativo !== oggi) {
       let presaQ = supabase.from('booking_rate')
         .update({ stato: 'in_lavorazione', in_lavorazione_at: adesso.toISOString(), carta_tentata_at: adesso.toISOString() })
         .eq('id', rata.id).eq('stato', 'da_pagare')
@@ -258,7 +272,7 @@ const processHandler: Handler = async () => {
     //    rinnovato quando il link precedente e' scaduto.
     const ultimo = rata.link_inviato_at ? new Date(rata.link_inviato_at).getTime() : 0
     const daMandare = cartaRifiutataOggi
-      || (!rata.contract_id || cartaBloccata) && (!ultimo || adesso.getTime() - ultimo >= cfg.giorni_validita_link * 86_400_000 - 30 * 60_000)
+      || !conIban && (!rata.contract_id || cartaBloccata) && (!ultimo || adesso.getTime() - ultimo >= cfg.giorni_validita_link * 86_400_000 - 30 * 60_000)
     if (daMandare) {
       let blocco = supabase.from('booking_rate').update({ link_inviato_at: adesso.toISOString() }).eq('id', rata.id).eq('stato', 'da_pagare')
       blocco = rata.link_inviato_at ? blocco.eq('link_inviato_at', rata.link_inviato_at) : blocco.is('link_inviato_at', null)
@@ -284,7 +298,7 @@ const processHandler: Handler = async () => {
           priority: 'urgente',
           stato: 'aperto',
           triggered_at: adesso.toISOString(),
-          nota: `Rata ${rata.numero} del ${String(rata.scadenza).slice(0, 10)} non pagata (DR7-${ref}).${rata.carta_esito ? ` Carta: ${rata.carta_esito}.` : ''} Il link viene rimandato ogni giorno.`,
+          nota: `Rata ${rata.numero} del ${String(rata.scadenza).slice(0, 10)} non pagata (DR7-${ref}).${rata.carta_esito ? ` Carta: ${rata.carta_esito}.` : ''} ${conIban ? 'Addebito su IBAN: verificare l\'incasso in banca e segnarla in Pagamenti a rate.' : 'Il link viene rimandato ogni giorno.'}`,
         })
         if (errAllarme && errAllarme.code !== '23505') console.error('[rate-prelievo] allarme non creato:', errAllarme.message)
         esiti.allarmi++

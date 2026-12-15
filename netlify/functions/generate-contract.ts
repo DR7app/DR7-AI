@@ -1524,7 +1524,7 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
         const driverTier: string = booking.booking_details?.driver_tier || ''
         const fasciaPreferita = driverTier === 'TIER_1' ? 'B' : driverTier === 'TIER_2' ? 'A' : ''
         const normalizzaNome = (v: unknown) => String(v ?? '')
-            .toLowerCase().replace(/kasko|compresa|\(.*?\)/g, '').replace(/[^a-z0-9]/g, '').trim()
+            .toLowerCase().replace(/\(.*?\)|\b(no|senza)[\s-]*kasko\b|kasko|formula|compresa/g, '').replace(/[^a-z0-9]/g, '').trim()
         // Le prenotazioni vecchie hanno salvato un id parlante ("KASKO_BASE")
         // invece del codice Centralina. Per ritrovarle si cerca per NOME
         // partendo dall'id stesso della prenotazione — nessun nome di

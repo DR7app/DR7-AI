@@ -337,7 +337,7 @@ export default function PrevenditeTab({ vista: vistaIniziale = 'catalogo' }: { v
     { etichetta: 'Fascia B', tier: 'TIER_1' as const },
   ]
   const nomeAssicurazioneNormalizzato = (n: string | null | undefined) =>
-    String(n ?? '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/kasko|compresa|inclusa/g, ' ').replace(/[^a-z0-9]/g, '')
+    String(n ?? '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\b(no|senza)[\s-]*kasko\b|kasko|formula|compresa|inclusa/g, ' ').replace(/[^a-z0-9]/g, '')
   const stessaAssicurazione = (a: string | null | undefined, b: string | null | undefined) => {
     const x = nomeAssicurazioneNormalizzato(a)
     return x !== '' && x === nomeAssicurazioneNormalizzato(b)

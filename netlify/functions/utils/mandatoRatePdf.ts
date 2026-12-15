@@ -3,8 +3,8 @@
  *
  * Il modello e' il PDF definitivo della direzione
  * (assets/mandato-rate/modello-sdd01-rev4.pdf): qui si scrivono SOPRA i dati
- * della pratica, senza toccare il testo. Si incassa solo su carta: si spunta
- * "B · Carta di pagamento", la parte IBAN resta vuota.
+ * della pratica, senza toccare il testo. Si spunta "B · Carta di pagamento"
+ * oppure, con `conto` (15/12/2026), "A · Conto corrente" con IBAN e titolare.
  *
  * Pagine: 1-2 sempre, 3 = rate 1-124; 4 e 5 solo se le rate sono piu' di 124 / 248.
  * Coordinate in punti PDF, origine in ALTO a sinistra (come le misure prese sul
@@ -32,6 +32,8 @@ export interface DatiMandatoPdf {
   veicolo: { marcaModello: string; targa: string; telaio: string }
   /** Titolare della carta, solo se diverso dal Debitore. */
   titolareCarta?: string
+  /** Addebito su conto (parte A). Assente = carta (parte B). */
+  conto?: { iban: string; bic: string; titolare: string; titolareCf: string } | null
   cadenza: string
   giorni: string
   nRate: string
@@ -54,6 +56,8 @@ const Y = (top: number) => H - top
 const INCHIOSTRO = rgb(0.07, 0.07, 0.07)
 const GRIGIO = rgb(0.45, 0.45, 0.45)
 const ORO = rgb(0.56, 0.45, 0.21)
+/** Alto della X nel riquadro "A · Conto corrente". */
+const TOP_CONTO = 355
 
 function caricaAsset(nome: string): Uint8Array {
   const rel = path.join('netlify', 'functions', 'assets', 'mandato-rate', nome)
@@ -142,12 +146,18 @@ export async function creaMandatoRatePdf(d: DatiMandatoPdf): Promise<{ bytes: Ui
   scrivi(p1, b, d.veicolo.targa, 276, 302, 100)
   scrivi(p1, n, d.veicolo.telaio, 386, 302, 155)
 
-  // Strumento: B · Carta di pagamento (riquadro 56.2-69.2 x 398.3-410.3).
-  p1.drawLine({ start: { x: 58.4, y: Y(400.5) }, end: { x: 67, y: Y(408.1) }, thickness: 1.3, color: INCHIOSTRO })
-  p1.drawLine({ start: { x: 67, y: Y(400.5) }, end: { x: 58.4, y: Y(408.1) }, thickness: 1.3, color: INCHIOSTRO })
-  if (d.titolareCarta) scrivi(p1, n, d.titolareCarta, 336, 411, 205)
+  // Strumento: A · Conto corrente (riquadro da 353) oppure B · Carta (398.3-410.3).
+  const xTop = d.conto ? TOP_CONTO : 400.5
+  p1.drawLine({ start: { x: 58.4, y: Y(xTop) }, end: { x: 67, y: Y(xTop + 7.6) }, thickness: 1.3, color: INCHIOSTRO })
+  p1.drawLine({ start: { x: 67, y: Y(xTop) }, end: { x: 58.4, y: Y(xTop + 7.6) }, thickness: 1.3, color: INCHIOSTRO })
+  if (d.conto) {
+    scrivi(p1, b, d.conto.iban, 167, 352.5, 152)
+    scrivi(p1, n, d.conto.bic, 336, 352.5, 205)
+    scrivi(p1, n, d.conto.titolareCf, 167, 381, 152)
+    scrivi(p1, n, d.conto.titolare, 336, 381, 205)
+  } else if (d.titolareCarta) scrivi(p1, n, d.titolareCarta, 336, 411, 205)
 
-  scrivi(p1, n, 'B · Carta di pagamento', 57, 643, 140)
+  scrivi(p1, n, d.conto ? 'A · Conto corrente' : 'B · Carta di pagamento', 57, 643, 140)
   scrivi(p1, n, d.cadenza, 206, 643, 92)
   scrivi(p1, n, d.giorni, 306, 643, 172)
   scrivi(p1, b, d.nRate, 485, 643, 56)
@@ -174,7 +184,7 @@ export async function creaMandatoRatePdf(d: DatiMandatoPdf): Promise<{ bytes: Ui
     scrivi(p, n, debitoreCorto, 321, 131.5, 125)
     scrivi(p, n, veicoloTarga, 455, 131.5, 88)
     if (k === 0) {
-      scrivi(p, n, 'Carta', 59, 160, 84)
+      scrivi(p, n, d.conto ? 'Conto corrente' : 'Carta', 59, 160, 84)
       scrivi(p, n, d.cadenza, 152, 160, 82)
       scrivi(p, n, d.giorni, 241.5, 160, 160)
       scrivi(p, b, d.nRate, 410.5, 160, 36)

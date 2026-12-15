@@ -21,6 +21,8 @@ import {
 import { mareFormSectionsOff } from './mareFormSections'
 import PianoRateBox from './PianoRateBox'
 import { creaPianoRate, chiediNuovaCarta, type BozzaPianoRate } from '../../../utils/creaPianoRate'
+import { erroreIban } from '../../../utils/ibanRate'
+import { soloRca } from '../../../utils/clausolaKasko'
 import Paginazione from './Paginazione'
 import { isNexiPayByLink, isCreditWallet, isContanti } from '../../../utils/paymentMethodMatchers'
 import { percentualeContanti, totaleConContanti } from '../../../utils/maggiorazioneContanti'
@@ -3166,7 +3168,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       if (!isCurrentOptionValid && availableOptions.length > 0) {
         // Prefer a RCA option (match by id OR by name, since Centralina ids are
         // random hashes), else the first valid option for the category.
-        const rca = availableOptions.find(opt => /^\s*rca\b/i.test(opt.label || ''))
+        const rca = availableOptions.find(opt => soloRca(opt.label || ''))
         const fallbackId = (rca?.id || availableOptions[0].id) as KaskoTier
         setFormData(prev => ({ ...prev, insurance_option: fallbackId }))
       }
@@ -9456,6 +9458,10 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    // 15/12/2026: piano su IBAN da correggere = lo si dice prima di salvare,
+    // altrimenti la prenotazione nasce e le rate no.
+    const problemaIban = bozzaRateRef.current?.iban ? erroreIban(bozzaRateRef.current.iban) : null
+    if (problemaIban) { toast.error(`Pagamento a rate: ${problemaIban}`); return }
     processBookingSubmission(false)
   }
 
@@ -10427,7 +10433,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                               // fascia, si prende la prima valida — RCA se la
                               // categoria ce l'ha. Mai un id fisso.
                               if (!tierOptions.some(o => o.id === prev.insurance_option)) {
-                                const rca = tierOptions.find(o => /^\s*rca\b/i.test(o.label || ''))
+                                const rca = tierOptions.find(o => soloRca(o.label || ''))
                                 updates.insurance_option = (rca?.id || tierOptions[0]?.id || '') as KaskoTier
                               }
                               return Object.keys(updates).length > 0 ? { ...prev, ...updates } : prev
@@ -10912,6 +10918,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                               }))
                             }}
                             placeholder="Cerca nome, email o telefono..."
+                            testoScelto={val('nome_cognome')}
                             required={false}
                           />
                         </div>

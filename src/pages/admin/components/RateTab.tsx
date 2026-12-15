@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import BarraRicerca from '../../../components/admin/BarraRicerca'
 import { ScheletroPagina } from '../../../components/Scheletro'
+import { authFetch } from '../../../utils/authFetch'
+import { formatIbanGroups } from '../../../utils/ibanValidation'
 import { corrispondeRicerca } from '../../../utils/ricerca'
 import { oggiRoma } from '../../../utils/pianoRate'
 import { logger } from '../../../utils/logger'
-import { leggiRate, ordinaRate, rataNelFiltro, trovaSchedaCliente, type FiltroRate, type RataElenco } from '../../../utils/rateElenco'
+import { leggiRate, ordinaRate, rataDaIncassare, rataNelFiltro, trovaSchedaCliente, type FiltroRate, type RataElenco } from '../../../utils/rateElenco'
 import StatoRata, { dataRata, euroRata } from './StatoRata'
 import ReportClienteModal from './ReportClienteModal'
 
 /**
  * 15/12/2026 (direzione): Amministrazione > Pagamenti a rate. Tutte le rate di
- * tutti i clienti: in ritardo, di oggi, in arrivo, pagate. Sola lettura: gli
- * addebiti li fa rate-prelievo-cron. Cliccando il cliente si apre la Scheda.
+ * tutti i clienti: in ritardo, di oggi, in arrivo, pagate. Gli addebiti su
+ * carta li fa rate-prelievo-cron; le rate su IBAN le segna lo staff da qui. Cliccando il cliente si apre la Scheda.
  */
 
 const FILTRI: { id: FiltroRate; label: string }[] = [
@@ -32,6 +34,7 @@ export default function RateTab() {
   const [caricando, setCaricando] = useState(false)
   const [filtro, setFiltro] = useState<FiltroRate>('tutte')
   const [cerca, setCerca] = useState('')
+  const [segnando, setSegnando] = useState<string | null>(null)
   const [schedaId, setSchedaId] = useState<string | null>(null)
 
   const carica = useCallback(async () => {
@@ -59,6 +62,24 @@ export default function RateTab() {
     const id = await trovaSchedaCliente(r.idCliente)
     if (id) setSchedaId(id)
     else toast.error('Scheda cliente non trovata per questa prenotazione')
+  }
+
+  async function segnaIncassata(r: RataElenco) {
+    if (!window.confirm(`Segnare incassata la rata ${r.numero} di ${r.cliente} (${euroRata(r.importo_cents)})?\n\nFallo solo quando i soldi sono sul conto: aggiorna l'importo pagato e genera la fattura della rata.`)) return
+    setSegnando(r.id)
+    try {
+      const res = await authFetch('/.netlify/functions/rata-incassata', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rataId: r.id }),
+      })
+      const out = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`)
+      toast.success('Rata segnata incassata')
+    } catch (e) {
+      toast.error('Rata non segnata: ' + ((e as Error).message || 'errore di rete'))
+    } finally {
+      setSegnando(null)
+      void carica()
+    }
   }
 
   if (!rate && !errore) return <ScheletroPagina card={4} righe={8} />
@@ -110,6 +131,12 @@ export default function RateTab() {
               <div className="text-right font-semibold text-theme-text-primary tabular-nums whitespace-nowrap">{euroRata(r.importo_cents)}</div>
               <div className="order-5 md:order-none col-span-2 md:col-span-1 min-w-0 break-words text-theme-text-secondary">
                 <StatoRata r={r} />
+                {r.iban && r.stato !== 'pagata' && <div className="text-xs text-theme-text-muted tabular-nums">{formatIbanGroups(r.iban)}</div>}
+                {r.iban && rataDaIncassare(r, oggi) && (
+                  <button type="button" disabled={segnando === r.id} onClick={() => void segnaIncassata(r)} className="mt-1 px-3 py-1.5 rounded-full text-xs border border-theme-border text-theme-text-primary hover:bg-theme-bg-hover disabled:opacity-50">
+                    {segnando === r.id ? 'Salvo...' : 'Segna incassata'}
+                  </button>
+                )}
                 {r.nexi_order_id && <div className="text-xs text-theme-text-muted">Nexi {r.nexi_order_id}</div>}
               </div>
             </div>

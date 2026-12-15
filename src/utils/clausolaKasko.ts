@@ -50,9 +50,12 @@ export function daRisarcire(franchigiaEur: string, scopertoPerc: string): string
     return 'nessuna franchigia'
 }
 
-/** Un'opzione di sola RCA: la Kasko non c'e'. Si riconosce dal nome. */
+/**
+ * Un'opzione di sola RCA: la Kasko non c'e'. Si riconosce dal nome scritto in
+ * Centralina Pro: "RCA", "RCA Compresa (no Kasko)", "No Kasko - RCA".
+ */
 export function soloRca(nomeKasko: string): boolean {
-    return /^\s*rca\b/i.test(String(nomeKasko || ''))
+    return /^\s*rca\b|\b(no|senza)[\s-]*kasko\b/i.test(String(nomeKasko || ''))
 }
 
 export function clausolaKasko(d: DatiClausolaKasko): string {

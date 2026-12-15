@@ -7,10 +7,14 @@
  */
 import { supabase } from '../supabaseClient'
 import { fetchAllRows } from './fetchAllRows'
+import { pianiSuConto } from './ibanRate'
 
 export interface RataElenco {
   id: string
   booking_id: string
+  piano_id: string | null
+  /** IBAN del piano, se le rate si addebitano sul conto. */
+  iban: string | null
   numero: number
   scadenza: string
   importo_cents: number
@@ -69,7 +73,7 @@ export function ordinaRate<T extends Pick<RataElenco, 'stato' | 'scadenza' | 'pa
 export async function leggiRate(soloDaIncassareAl?: string): Promise<RataElenco[]> {
   const { data: righe, error } = await fetchAllRows<any>((da, a) => {
     let q = supabase.from('booking_rate')
-      .select('id, booking_id, numero, scadenza, importo_cents, stato, contract_id, carta_esito, link_inviato_at, pagata_con, pagata_at, nexi_order_id')
+      .select('id, booking_id, piano_id, numero, scadenza, importo_cents, stato, contract_id, carta_esito, link_inviato_at, pagata_con, pagata_at, nexi_order_id')
       .neq('stato', 'annullata')
     if (soloDaIncassareAl) q = q.in('stato', ['da_pagare', 'in_lavorazione']).lte('scadenza', soloDaIncassareAl)
     return q.order('scadenza').order('id').range(da, a)
@@ -88,6 +92,7 @@ export async function leggiRate(soloDaIncassareAl?: string): Promise<RataElenco[
     for (const b of r.data || []) pren.set(b.id, b)
   }
 
+  const suConto = await pianiSuConto(supabase, righe.map(r => r.piano_id))
   const conteggio = new Map<string, number>()
   for (const r of righe) conteggio.set(r.booking_id, (conteggio.get(r.booking_id) || 0) + 1)
 
@@ -97,6 +102,7 @@ export async function leggiRate(soloDaIncassareAl?: string): Promise<RataElenco[
     const c = b?.bd_customer || {}
     return [{
       ...r,
+      iban: suConto.get(r.piano_id) || null,
       totaleRate: conteggio.get(r.booking_id) || 0,
       cliente: b?.customer_name || c.fullName || 'Cliente',
       telefono: b?.customer_phone || c.phone || '',

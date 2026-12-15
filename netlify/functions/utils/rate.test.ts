@@ -205,6 +205,26 @@ describe('rate-prelievo-cron', () => {
     expect(db.alarm_events).toHaveLength(1)
   })
 
+  it('piano su IBAN: niente carta, niente link; allarme dopo 3 giorni', async () => {
+    prepara([{ scadenza: '2027-01-07', importo_cents: 150000, contract_id: 'CARTA1', piano_id: 'p1' }])
+    db.booking_rate_piani = [{ id: 'p1', iban: 'IT60X0542811101000000123456' }]
+    await giro('2027-01-07T08:30:00Z')
+    expect(chiamate).toHaveLength(0)
+    await giro('2027-01-10T08:30:00Z')
+    expect(chiamate).toHaveLength(0)
+    expect(db.alarm_events[0].nota).toContain('IBAN')
+    expect(db.booking_rate[0].stato).toBe('da_pagare')
+  })
+
+  it('piano su IBAN: la carta dell\'acconto non va sulle rate', async () => {
+    prepara([{ scadenza: '2027-01-07', importo_cents: 150000, piano_id: 'p1' }])
+    db.booking_rate_piani = [{ id: 'p1', booking_id: 'b1000000-0000', stato: 'attivo', iban: 'IT60X0542811101000000123456' }]
+    const { collegaCartaAlleRate } = await import('./rate')
+    const { createClient } = await import('@supabase/supabase-js')
+    expect(await collegaCartaAlleRate((createClient as any)(), 'b1000000-0000', 'CARTA9')).toBe(0)
+    expect(db.booking_rate[0].contract_id).toBeNull()
+  })
+
   it('rate spente in Centralina: niente', async () => {
     prepara([{ scadenza: '2027-01-07', importo_cents: 150000, contract_id: 'CARTA1' }])
     db.centralina_pro_config[0].config.rate.attivo = false

@@ -9,6 +9,8 @@ import {
   calcolaPianoAGruppi, normalizzaConfigRate, oggiRoma, type ConfigRate, type Frequenza,
 } from '../../../utils/pianoRate'
 import { creaPianoRate, inviaContrattoRate, type BozzaPianoRate } from '../../../utils/creaPianoRate'
+import { erroreIban, IBAN_VUOTO, pianiSuConto, type DatiIban } from '../../../utils/ibanRate'
+import { formatIbanGroups } from '../../../utils/ibanValidation'
 import CambiaCartaRate from './CambiaCartaRate'
 
 /**
@@ -33,6 +35,7 @@ import CambiaCartaRate from './CambiaCartaRate'
 
 interface Rata {
   id: string
+  piano_id: string | null
   numero: number
   scadenza: string
   importo_cents: number
@@ -55,6 +58,7 @@ interface Piano {
   firma_errore: string | null
   carta_etichetta: string | null
   contract_id: string | null
+  iban?: string | null
 }
 
 const euro = (cents: number) => `€ ${(cents / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -97,6 +101,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   const [giorno2, setGiorno2] = useState(15)
   const [inizio, setInizio] = useState(oggiRoma())
   const [carta, setCarta] = useState('')
+  // 15/12/2026 (direzione): IBAN da addebitare al posto della carta.
+  const [conIban, setConIban] = useState(false)
+  const [iban, setIban] = useState<DatiIban>(IBAN_VUOTO)
   const [salvataggio, setSalvataggio] = useState(false)
   const [invioId, setInvioId] = useState<string | null>(null)
 
@@ -109,7 +116,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
     }
     const { data, error } = await supabase
       .from('booking_rate')
-      .select('id, numero, scadenza, importo_cents, stato, contract_id, carta_esito, link_inviato_at, pagata_con, pagata_at')
+      .select('id, piano_id, numero, scadenza, importo_cents, stato, contract_id, carta_esito, link_inviato_at, pagata_con, pagata_at')
       .eq('booking_id', bookingId)
       .order('numero', { ascending: true })
     if (error) {
@@ -125,7 +132,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
       .select('id, numero_pratica, riferimento_mandato, stato, documento_url, firma_request_id, firma_inviata_at, firma_errore, carta_etichetta, contract_id')
       .eq('booking_id', bookingId)
       .order('numero_pratica', { ascending: true })
-    setPiani(eP ? [] : ((p || []) as Piano[]))
+    const lista = eP ? [] : ((p || []) as Piano[])
+    const suConto = await pianiSuConto(supabase, lista.map(x => x.id)).catch(() => new Map<string, string>())
+    setPiani(lista.map(x => ({ ...x, iban: suConto.get(x.id) || null })))
   }, [bookingId])
 
   useEffect(() => { void carica() }, [carica])
@@ -174,12 +183,13 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
       frequenza,
       giorno,
       giorno2: frequenza === 'due_volte_mese' ? giorno2 : null,
-      contractId: carta && carta !== NUOVA_CARTA ? carta : null,
-      cartaEtichetta: carte.find(c => c.contractId === carta)?.etichetta || null,
-      nuovaCarta: carta === NUOVA_CARTA,
+      contractId: !conIban && carta && carta !== NUOVA_CARTA ? carta : null,
+      cartaEtichetta: conIban ? null : carte.find(c => c.contractId === carta)?.etichetta || null,
+      nuovaCarta: !conIban && carta === NUOVA_CARTA,
+      iban: conIban ? iban : null,
       rate: anteprima.map(({ numero, scadenza, importo_cents }) => ({ numero, scadenza, importo_cents })),
     }
-  }, [aperto, anteprima, config.max_rate, importoRata, frequenza, giorno, giorno2, carta, carte])
+  }, [aperto, anteprima, config.max_rate, importoRata, frequenza, giorno, giorno2, carta, carte, conIban, iban])
 
   // Prenotazione nuova: il piano scelto sale a ReservationsTab, che lo crea dopo il Salva.
   // Niente azzeramento allo smontaggio: un passaggio di conferma (OTP, avvisi)
@@ -189,6 +199,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   const pianoInCorso = rate.some(r => r.stato === 'da_pagare' || r.stato === 'in_lavorazione')
   useEffect(() => { onBozza?.(pianoInCorso ? null : bozza) }, [pianoInCorso, bozza, onBozza])
 
+  const problemaIban = conIban ? erroreIban(iban) : null
   const attive = rate.filter(r => r.stato !== 'annullata')
   // Un piano nuovo si puo' impostare quando non c'e' nessuna rata ancora da pagare.
   const inCorso = rate.some(r => r.stato === 'da_pagare' || r.stato === 'in_lavorazione')
@@ -201,8 +212,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
     if (!anteprima.length) return toast.error('Inserisci numero e importo delle rate')
     if (anteprima.length > config.max_rate) return toast.error(`Troppe rate (${anteprima.length}): il massimo in Centralina Pro e' ${config.max_rate}`)
     if (!bozza) return
+    if (problemaIban) return toast.error(problemaIban)
     const testo = `Creare ${anteprima.length} rate per ${euro(restoCents)}?\n\n`
-      + `${carta !== NUOVA_CARTA ? 'Ogni rata si addebita sulla carta scelta; se non passa, parte il link di pagamento.' : 'Nuova carta: dopo il contratto, al cliente parte il link per registrare la carta (verifica a 0 euro, nessun addebito).'}\n\n`
+      + `${conIban ? `Ogni rata si addebita sull'IBAN ${formatIbanGroups(iban.iban)}: l'addebito lo dispone la banca, il gestionale non manda link.` : carta !== NUOVA_CARTA ? 'Ogni rata si addebita sulla carta scelta; se non passa, parte il link di pagamento.' : 'Nuova carta: dopo il contratto, al cliente parte il link per registrare la carta (verifica a 0 euro, nessun addebito).'}\n\n`
       + 'Al cliente parte subito, in firma con DR7 Trust, l\'Autorizzazione all\'addebito automatico.\n\n'
       + 'Totale e Importo Pagato devono essere gia\' salvati sulla prenotazione.'
     if (!window.confirm(testo)) return
@@ -248,6 +260,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
 
   const stile = 'w-full bg-theme-bg-tertiary border border-theme-border-light rounded-lg px-3 py-2 text-sm text-theme-text-primary focus:outline-none focus:ring-1 focus:ring-dr7-gold'
   const opzioniGiornoMese = Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{`Il ${i + 1}`}</option>)
+  const ibanDi = (r: Rata) => piani.find(p => p.id === r.piano_id)?.iban || null
   const pianiAttivi = piani.filter(p => p.stato === 'attivo')
 
   return (
@@ -269,7 +282,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
         <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-xs bg-theme-bg-tertiary rounded-lg px-2 py-1.5">
           <span className="text-theme-text-secondary">
             Pratica n. <span className="text-theme-text-primary font-medium">{p.numero_pratica}</span> · {p.riferimento_mandato}
-            {p.carta_etichetta ? ` · carta ${p.carta_etichetta}` : ' · carta: quella del primo pagamento con link'}
+            {p.iban ? ` · IBAN ${formatIbanGroups(p.iban)}` : p.carta_etichetta ? ` · carta ${p.carta_etichetta}` : ' · carta: quella del primo pagamento con link'}
             {' — '}
             {p.firma_errore
               ? <span className="text-red-600 dark:text-red-400">contratto non partito: {p.firma_errore}</span>
@@ -281,7 +294,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             <button type="button" disabled={invioId === p.id} onClick={() => contratto(p, false)} className="text-dr7-gold hover:underline disabled:opacity-50">Scarica contratto</button>
             <button type="button" disabled={invioId === p.id} onClick={() => contratto(p, true)} className="text-dr7-gold hover:underline disabled:opacity-50">{p.firma_inviata_at ? 'Rinvia in firma' : 'Invia in firma'}</button>
           </span>
-          {rate.some(r => r.stato === 'da_pagare') && (
+          {!p.iban && rate.some(r => r.stato === 'da_pagare') && (
             <div className="w-full">
               <CambiaCartaRate pianoId={p.id} customerId={customerId || null} cartaAttuale={p.contract_id} onCambiata={() => { void carica() }} />
             </div>
@@ -304,14 +317,14 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
                     <td className="py-1.5 pr-2 text-right text-theme-text-primary tabular-nums">{euro(r.importo_cents)}</td>
                     <td className="py-1.5">
                       {r.stato === 'pagata'
-                        ? <span className="text-emerald-700 dark:text-emerald-400">Pagata {dataIt(r.pagata_at)}{r.pagata_con ? ` (${r.pagata_con})` : ''}</span>
+                        ? <span className="text-emerald-700 dark:text-emerald-400">Pagata {dataIt(r.pagata_at)}{r.pagata_con ? ` (${r.pagata_con === 'iban' ? 'IBAN' : r.pagata_con})` : ''}</span>
                         : r.stato === 'in_lavorazione'
                           ? <span>Addebito in corso</span>
                           : r.scadenza <= oggiRoma()
                             ? <span className="text-red-600 dark:text-red-400">
-                                Da pagare{r.carta_esito ? ` — carta: ${r.carta_esito}` : ''}{r.link_inviato_at ? ` — link inviato ${dataIt(r.link_inviato_at)}` : ''}
+                                Da pagare{ibanDi(r) ? ' — addebito su IBAN' : ''}{r.carta_esito ? ` — carta: ${r.carta_esito}` : ''}{r.link_inviato_at ? ` — link inviato ${dataIt(r.link_inviato_at)}` : ''}
                               </span>
-                            : <span>In programma{r.contract_id ? ' (carta)' : ' (link)'}</span>}
+                            : <span>In programma{ibanDi(r) ? ' (IBAN)' : r.contract_id ? ' (carta)' : ' (link)'}</span>}
                     </td>
                   </tr>
                 ))}
@@ -427,15 +440,46 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs text-theme-text-secondary mb-1">Carta da addebitare</label>
-              <select value={carta} onChange={e => setCarta(e.target.value)} className={stile}>
+              <select value={carta} disabled={conIban} onChange={e => setCarta(e.target.value)} className={`${stile} disabled:opacity-50`}>
                 {carte.map(c => <option key={c.contractId} value={c.contractId}>{c.etichetta}</option>)}
                 <option value={NUOVA_CARTA}>Nuova carta: link al cliente per registrarla (0 €)</option>
               </select>
-              {carta === NUOVA_CARTA && (
+              {!conIban && carta === NUOVA_CARTA && (
                 <p className="text-xs text-theme-text-muted mt-1">
                   Al Salva parte il contratto delle rate e subito dopo il link per la carta (verifica a 0 euro, nessun addebito).
                   Quando il cliente la registra diventa la carta di tutte le rate.
                 </p>
+              )}
+            </div>
+            <div className="sm:col-span-2 space-y-2">
+              <label className="flex items-center gap-2 text-sm text-theme-text-primary cursor-pointer">
+                <input type="checkbox" checked={conIban} onChange={e => setConIban(e.target.checked)} />
+                IBAN da addebitare
+              </label>
+              {conIban && (
+                <div className="p-3 rounded-lg border border-theme-border grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {([
+                    ['iban', 'IBAN di addebito', 'IT...'],
+                    ['bic', 'BIC (facoltativo)', ''],
+                    ['titolare', 'Titolare del conto, se diverso dal cliente', ''],
+                    ['titolareCf', 'C.F. del titolare, se diverso dal cliente', ''],
+                  ] as const).map(([k, etichetta, esempio]) => (
+                    <div key={k}>
+                      <label className="block text-xs text-theme-text-secondary mb-1">{etichetta}</label>
+                      <input
+                        type="text" autoComplete="off" value={iban[k]} placeholder={esempio}
+                        onChange={e => { const v = e.target.value; setIban(prev => ({ ...prev, [k]: k === 'titolare' ? v : v.toUpperCase() })) }}
+                        onBlur={k === 'iban' ? () => setIban(prev => ({ ...prev, iban: formatIbanGroups(prev.iban) })) : undefined}
+                        className={stile}
+                      />
+                    </div>
+                  ))}
+                  {problemaIban && iban.iban && <p className="sm:col-span-2 text-xs text-red-600 dark:text-red-400">{problemaIban}</p>}
+                  <p className="sm:col-span-2 text-xs text-theme-text-muted">
+                    L'addebito lo dispone la banca: da qui non partono ne' carta ne' link. Quando l'incasso arriva, segnalo in Amministrazione, Pagamenti a rate.
+                    {iban.titolare.trim() && ' Il conto e\' di un altro: sul modulo deve firmare anche il titolare.'}
+                  </p>
+                </div>
               )}
             </div>
           </div>

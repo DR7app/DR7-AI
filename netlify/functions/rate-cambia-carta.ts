@@ -5,6 +5,7 @@ import { corsHeaders } from './cors-headers'
 import { requireAuth } from './require-auth'
 import { adminBaseUrl, successUrl, cancelUrl } from './utils/paymentReturnUrls'
 import { funzioneFerma } from './utils/systemControl'
+import { pianiSuConto } from '../../src/utils/ibanRate'
 import { applicaCartaAlPiano, avvisaCartaAggiornata } from './utils/rate'
 
 const supabase = createClient(process.env.VITE_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -48,6 +49,9 @@ export const handler: Handler = async (event) => {
   if (piano.stato !== 'attivo') return { statusCode: 400, headers, body: JSON.stringify({ error: 'Il piano e\' annullato' }) }
 
   try {
+    if ((await pianiSuConto(supabase, [pianoId])).size) {
+      return { statusCode: 400, headers, body: JSON.stringify({ error: 'Il piano si addebita su IBAN: non ha una carta. Per passare alla carta, annulla le rate non pagate e crea un piano nuovo.' }) }
+    }
     // ── 1) Carta gia' salvata ──────────────────────────────────────────
     if (!body.nuovaCarta) {
       const contractId = String(body.contractId || '').trim()

@@ -16,6 +16,7 @@
  */
 import { supabase } from '../supabaseClient'
 import { authFetch } from './authFetch'
+import { colonnaAssente, colonneIban, erroreIban, type DatiIban } from './ibanRate'
 import type { Frequenza, RataCalcolata } from './pianoRate'
 
 export interface BozzaPianoRate {
@@ -27,6 +28,8 @@ export interface BozzaPianoRate {
   cartaEtichetta: string | null
   /** Nessuna carta: dopo il contratto parte al cliente il link di verifica a 0 euro. */
   nuovaCarta?: boolean
+  /** Addebito su conto (SEPA) al posto della carta. */
+  iban?: DatiIban | null
   rate: RataCalcolata[]
 }
 
@@ -41,6 +44,8 @@ export interface EsitoPianoRate {
 
 export async function creaPianoRate(bookingId: string, bozza: BozzaPianoRate, numeroDa = 0): Promise<EsitoPianoRate> {
   if (!bozza.rate.length) throw new Error('Nessuna rata da creare')
+  const problemaIban = bozza.iban ? erroreIban(bozza.iban) : null
+  if (problemaIban) throw new Error(problemaIban)
   const { data: utente } = await supabase.auth.getUser()
   const creatoDa = utente?.user?.email || null
 
@@ -79,7 +84,12 @@ export async function creaPianoRate(bookingId: string, bozza: BozzaPianoRate, nu
     contract_id: bozza.contractId,
     carta_etichetta: bozza.cartaEtichetta,
     creato_da: creatoDa,
+    ...(bozza.iban ? colonneIban(bozza.iban) : {}),
   }).select('id, numero_pratica').single()
+  // Senza il piano non si saprebbe che le rate sono su IBAN: partirebbero i link. Ci si ferma.
+  if (ePiano && bozza.iban) {
+    throw new Error(colonnaAssente(ePiano) ? 'per l\'IBAN manca lo script SQL 20261215_rate_iban su Supabase' : ePiano.message)
+  }
   if (ePiano) {
     console.warn('[rate] piano non creato (migrazione 20261212_booking_rate_piani?):', ePiano.message)
     avviso = 'Contratto delle rate non generato: manca la tabella dei piani (eseguire lo script SQL 20261212_booking_rate_piani).'

@@ -2,6 +2,7 @@
 // da carta (rate-prelievo-cron) o da link (nexi-payment-callback).
 // Vedi src/utils/pianoRate.ts e la migrazione 20261211_booking_rate.sql.
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { pianiSuConto } from '../../../src/utils/ibanRate'
 
 const BASE_URL = () => process.env.URL || 'https://platform.dr7ai.com'
 
@@ -22,7 +23,7 @@ export interface RataRiga {
 export async function registraRataPagata(
   supabase: SupabaseClient,
   rataId: string,
-  p: { orderId: string; con: 'carta' | 'link' },
+  p: { orderId: string | null; con: 'carta' | 'link' | 'iban' },
 ): Promise<boolean> {
   const adesso = new Date().toISOString()
   const { data: segnate, error } = await supabase
@@ -91,6 +92,15 @@ export async function registraRataPagata(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function collegaCartaAlleRate(supabase: any, bookingId: string, contractId: string, etichetta?: string): Promise<number> {
   if (!bookingId || !contractId) return 0
+  // 15/12/2026: piano su IBAN = la carta dell'acconto non va sulle rate.
+  const { data: attivi } = await supabase.from('booking_rate_piani').select('id').eq('booking_id', bookingId).eq('stato', 'attivo')
+  try {
+    if ((await pianiSuConto(supabase, (attivi || []).map((p: { id: string }) => p.id))).size) return 0
+  } catch (e) {
+    // Siamo dentro la conferma di un pagamento: non la si fa fallire.
+    console.error('[rate] piani su IBAN non letti, carta non collegata alle rate:', (e as { message?: string })?.message || e)
+    return 0
+  }
   const { data, error } = await supabase.from('booking_rate')
     .update({ contract_id: contractId })
     .eq('booking_id', bookingId).eq('stato', 'da_pagare').is('contract_id', null)
@@ -143,7 +153,10 @@ async function pianiDellaPratica(supabase: any, pianoId: string): Promise<string
   const { data: tutti } = await supabase.from('booking_rate_piani').select('id')
     .eq('customer_id', p.customer_id).eq('stato', 'attivo')
   const ids = (tutti || []).map((x: { id: string }) => x.id)
-  return ids.includes(pianoId) ? ids : [pianoId, ...ids]
+  // 15/12/2026: i piani su IBAN non ricevono la carta degli altri.
+  const suConto = await pianiSuConto(supabase, ids)
+  const suCarta = ids.filter((id: string) => !suConto.has(id))
+  return suCarta.includes(pianoId) ? suCarta : [pianoId, ...suCarta]
 }
 
 /**
