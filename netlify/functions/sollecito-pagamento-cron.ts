@@ -29,6 +29,8 @@ import { schedule } from '@netlify/functions'
 import type { Handler, HandlerEvent, HandlerContext } from '@netlify/functions'
 import { createClient } from '@supabase/supabase-js'
 import { conSystemControl, funzioneFerma } from './utils/systemControl'
+import { rateNonScadute, residuoDovuto } from '../../src/utils/rateNonScadute'
+import { oggiRoma } from '../../src/utils/pianoRate'
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || ''
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
@@ -45,7 +47,7 @@ type Booking = any
  * di getRemainingAmount in UnpaidBookingsTab, senza la parte fatture (che è
  * un dettaglio UI): base/parziale + penali + danni non ancora saldati.
  */
-function getRemainingCents(b: Booking): number {
+function getRemainingCents(b: Booking, nonScadute = 0): number {
     let remaining = 0
     const bd = b.booking_details || {}
     const annullata = CANCELLED_STATUSES.has(String(b.status || '').toLowerCase())
@@ -55,7 +57,8 @@ function getRemainingCents(b: Booking): number {
     } else if (b.payment_status === 'pending' || b.payment_status === 'unpaid' || b.payment_status === 'partial') {
         const total = b.price_total || 0
         const paid = bd.amountPaid || 0
-        remaining += Math.max(0, total - paid)
+        // Le rate non ancora scadute non si sollecitano.
+        remaining += residuoDovuto(Math.max(0, total - paid), nonScadute)
     } else {
         const extensions = bd.extension_history || []
         for (const ext of extensions) {
@@ -115,6 +118,13 @@ const cronHandler: Handler = async (_event: HandlerEvent, _context: HandlerConte
 
     if (error) return skip(`query error: ${error.message}`)
 
+    let nonScadute: Map<string, number>
+    try {
+        nonScadute = await rateNonScadute(supabase, (rows || []).map(b => b.id), oggiRoma())
+    } catch (e) {
+        return skip(e instanceof Error ? e.message : String(e))
+    }
+
     const now = Date.now()
     const siteUrl = process.env.URL || process.env.DEPLOY_URL || ''
 
@@ -135,7 +145,7 @@ const cronHandler: Handler = async (_event: HandlerEvent, _context: HandlerConte
         // -30 min: il cron gira ogni 6h, senza margine un "24h" scivolerebbe a 30h.
         const resendAfterMs = ((intervalHours || DEFAULT_INTERVAL_HOURS) * 60 - 30) * 60 * 1000
         if (now - lastMs < resendAfterMs) continue
-        const remainingCents = getRemainingCents(b)
+        const remainingCents = getRemainingCents(b, nonScadute.get(b.id))
         if (remainingCents <= 0) continue                 // niente da incassare
         const phone = b.customer_phone || b.booking_details?.customer?.phone
         if (!phone) continue

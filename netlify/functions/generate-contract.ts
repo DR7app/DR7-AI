@@ -12,6 +12,8 @@ import QRCode from 'qrcode'
 import { funzioneFerma, businessDaServiceType } from './utils/systemControl'
 import { percorsoStorage } from '../../src/utils/percorsoStorage'
 import { tariffaSforoKm, kmInclusiContratto } from '../../src/utils/sforoKmContratto'
+import { TERRITORIO_CONFIG_KEY, quadroContratto, territorioContratto } from '../../src/utils/condizioniConsegna'
+import { aggiungiRigheConsegna } from './utils/righeConsegnaContratto'
 import { nellaLinguaDelTelefono } from './utils/i18n'
 import { isPrenotazioneTour } from '../../src/utils/prenotazioneTour'
 
@@ -1794,6 +1796,12 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             vehicleCategory,
         )
 
+        // 15/12/2026: km e carburante ("Vedere quadro strumenti" di default) e
+        // territorio consentito. Se il modello ha le caselle si riempiono,
+        // altrimenti le righe si disegnano in fondo ai dati del veicolo.
+        const quadro = quadroContratto(booking.booking_details)
+        const territorio = territorioContratto(booking.booking_details, booking.created_at, cpCfg?.config?.[TERRITORIO_CONFIG_KEY])
+
         const dataMap = {
             // Contract Info
             'ContractNumber': contractNumber,
@@ -1874,6 +1882,9 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             'VehiculeCategory': vehicleCategoryLabel,
             'Categoria': vehicleCategoryLabel,
             'Gruppo': vehicleCategoryLabel,
+            'KmConsegna': quadro.km,
+            'CarburanteRiconsegna': quadro.carburante,
+            'TerritorioConsentito': territorio,
             'VehicleFuelLevel': '',
             'LivelloCarburante': '',
             'VehicleKMRange': '',
@@ -2350,6 +2361,9 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             const rqLocatoreEmail = riquadriDelCampo(pdfDoc, form, 'text_59ujqk')
             const rqLuogoStipula = riquadriDelCampo(pdfDoc, form, 'Testo1')
             const rqLogo = riquadriDelCampo(pdfDoc, form, 'Immagine2_af_image')[0]
+            const rqKmTotali = riquadriDelCampo(pdfDoc, form, 'KMTotaliNoleggio')[0]
+            const haCaselleConsegna = existingFieldNames.has('KmConsegna')
+            let appiattito = false
             // Riquadri della tabella penali: si leggono PRIMA di appiattire,
             // che li fa sparire. Il testo si disegna dopo, sopra tutto.
             const colonnePenali: { rq: Riquadro; righe: string[] }[] = []
@@ -2383,6 +2397,7 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
 
             try {
                 form.flatten()
+                appiattito = true
                 console.log('[generate-contract] Form flattened successfully — PDF is now read-only')
             } catch (flattenErr: any) {
                 console.error('[generate-contract] Flatten failed:', flattenErr.message)
@@ -2498,6 +2513,21 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
                 }
             } catch (disegnoErr) {
                 console.warn('[generate-contract] logo/locatore non disegnati:', (disegnoErr as Error).message)
+            }
+
+            // Ultimo disegno sulla prima pagina: la stringe per far posto alle righe.
+            if (modelloUniforme && soloTerra && appiattito && rqKmTotali && !haCaselleConsegna) {
+                try {
+                    const disegnate = aggiungiRigheConsegna(
+                        pdfDoc, rqKmTotali,
+                        { km: sanitizeForPDF(quadro.km), carburante: sanitizeForPDF(quadro.carburante), territorio: sanitizeForPDF(territorio) },
+                        await pdfDoc.embedFont(StandardFonts.Helvetica),
+                        await pdfDoc.embedFont(StandardFonts.HelveticaBold),
+                    )
+                    if (!disegnate) console.warn('[generate-contract] righe km/carburante/territorio: modello con impaginazione diversa, non disegnate')
+                } catch (consegnaErr) {
+                    console.error('[generate-contract] righe km/carburante/territorio non disegnate:', (consegnaErr as Error).message)
+                }
             }
         }
 

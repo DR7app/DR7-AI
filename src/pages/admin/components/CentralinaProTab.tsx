@@ -27,6 +27,7 @@ import AllarmiApertiPanel from '../../../components/admin/AllarmiApertiPanel'
 import { useVehicleAlarm } from '../../../contexts/VehicleAlarmContext'
 import CargosVeicoliSection from './CargosVeicoliSection'
 import PagamentoRateSection from './PagamentoRateSection'
+import TerritorioSection from './TerritorioSection'
 import NumeroNoCauzioneSection from './NumeroNoCauzioneSection'
 import NumeriScadenzeVeicoliSection from './NumeriScadenzeVeicoliSection'
 import CauzioneScadenzaConfig, { type CauzioneScadenzaHandle } from './CauzioneScadenzaConfig'
@@ -79,7 +80,7 @@ type VehicleRevenueTarget = {
 }
 
 type VistaAllarmi = 'aperti' | 'config'
-type SectionId = 'categorie-fascia' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'p8' | 'p9' | 'p10' | 'p11' | 'p12' | 'catalogo' | 'status-clienti' | 'autisti' | 'allarmi' | 'contratto-modifica' | 'calendario-giornaliero' | 'gestione-multe' | 'gestione-mail-pec' | 'meteo' | 'sito' | 'gestione-otp' | 'fidelity-lavaggio' | 'emtn' | 'cargos' | 'pagamento-rate'
+type SectionId = 'categorie-fascia' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'p8' | 'p9' | 'p10' | 'p11' | 'p12' | 'catalogo' | 'status-clienti' | 'autisti' | 'allarmi' | 'contratto-modifica' | 'calendario-giornaliero' | 'gestione-multe' | 'gestione-mail-pec' | 'meteo' | 'sito' | 'gestione-otp' | 'fidelity-lavaggio' | 'emtn' | 'cargos' | 'pagamento-rate' | 'territorio'
 
 // Days of the week for opening-hours configs (lavaggio, future noleggio).
 type DayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
@@ -130,6 +131,7 @@ export const SECTIONS: { id: SectionId; title: string }[] = [
   { id: 'emtn', title: 'EMTN' },
   { id: 'cargos', title: 'Cargos' },
   { id: 'pagamento-rate', title: 'Pagamento a rate' },
+  { id: 'territorio', title: 'Territorio consentito' },
   { id: 'meteo', title: 'Allerta Meteo' },
   { id: 'p12', title: 'Orari' },
   { id: 'calendario-giornaliero', title: 'Calendario Giornaliero' },
@@ -2805,6 +2807,8 @@ export default function CentralinaProTab() {
                 <PagamentoRateSection readOnly={isCauzioniViewOnly} />
               </>
             )}
+            {/* 15/12/2026: territorio predefinito delle prenotazioni (riga 'main', salvataggio proprio). */}
+            {section === 'territorio' && <TerritorioSection readOnly={isCauzioniViewOnly} />}
             {section === 'emtn' && (
               <>
                 <GlobaleBadge cosa="Le soglie EMTN" />

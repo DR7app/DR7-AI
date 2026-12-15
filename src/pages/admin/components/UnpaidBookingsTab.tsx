@@ -21,6 +21,8 @@ import { leggiMovimentoWallet } from '../../../utils/walletCliente'
 import MoneyInput from '../../../components/MoneyInput'
 import GestisciMenu from './GestisciMenu'
 import RateNonPagate from './RateNonPagate'
+import { rateNonScadute, residuoDovuto } from '../../../utils/rateNonScadute'
+import { oggiRoma } from '../../../utils/pianoRate'
 import BarraRicerca from '../../../components/admin/BarraRicerca'
 import { corrispondeRicerca } from '../../../utils/ricerca'
 import { nettoVoce, giaFatturato, daFatturare } from '../../../utils/fatturazioneVoci'
@@ -1632,9 +1634,22 @@ export default function UnpaidBookingsTab() {
     const ore = intervalHours || statoSollecito(group).intervalHours || 48
     const customerName = group.customerName || 'Cliente'
     const firstName = customerName.split(' ')[0] || 'Cliente'
-    const amountStr = (group.totalRemaining / 100).toFixed(2)
     setSollecitoSendingKey(group.customerKey)
     try {
+      // 15/12/2026 (direzione): le rate non ancora scadute non si reclamano.
+      const principali = [...group.noleggioBookings, ...group.primeWashBookings]
+        .filter(b => !['paid', 'completed', 'succeeded'].includes(b.payment_status))
+      const future = await rateNonScadute(supabase, principali.map(b => b.id), oggiRoma())
+      const daTogliere = principali.reduce((s, b) => {
+        const residuo = Math.max(0, (b.price_total || 0) - (b.booking_details?.amountPaid || 0))
+        return s + residuo - residuoDovuto(residuo, future.get(b.id))
+      }, 0)
+      const dovutoCents = Math.max(0, group.totalRemaining - daTogliere)
+      if (dovutoCents <= 0) {
+        toast.error('Nessuna rata scaduta: non c\'e\' niente da sollecitare')
+        return
+      }
+      const amountStr = (dovutoCents / 100).toFixed(2)
       const sendRes = await fetch('/.netlify/functions/send-whatsapp-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

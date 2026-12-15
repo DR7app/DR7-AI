@@ -10,6 +10,8 @@ import { risolviTelefonoCliente } from '../../../utils/telefonoCliente'
 import { isWithinOfficeHoursForDate, getOfficeMinuteRangesForDate } from '../../../utils/noleggioHours'
 import { supabase } from '../../../supabaseClient'
 import { usePaymentMethods } from '../../../hooks/usePaymentMethods'
+import { TERRITORIO_BASE, TERRITORIO_CONFIG_KEY, VEDERE_QUADRO, normalizzaTerritorio, quadroContratto, territorioContratto, territorioPrenotazione, testoTerritorio, type Territorio } from '../../../utils/condizioniConsegna'
+import TerritorioCampo from './TerritorioCampo'
 import { decidiAzioneContratto, richiedeNuovaFirma, type ContrattoAzione } from '../../../utils/contrattoModifiche'
 import { businessRowForServiceType } from '../../../utils/businessConfigClient'
 import {
@@ -1262,6 +1264,12 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     km_overage_fee: '', // si popola da Centralina quando si seleziona il veicolo
     unlimited_km: false,
     km_limit: DEFAULT_KM_LIMIT, // Default KM limit when not unlimited
+    // 15/12/2026: condizioni di consegna stampate sul contratto.
+    vedere_quadro_strumenti: true,
+    km_consegna: '',
+    carburante_riconsegna: '',
+    // null = il predefinito di Centralina Pro > Territorio consentito.
+    territorio: null as ReturnType<typeof territorioPrenotazione>,
     // 2026-05-16: pacchetto KM extra (legacy single-select, mantenuti per
     // compat con vecchio codice). I nuovi flussi usano km_packages sotto.
     km_package_id: '' as string,
@@ -1683,6 +1691,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   // finivano su `business_aria` e non le applicava nessuno. Adesso si legge la
   // riga del business del servizio, con fallback su 'main' voce per voce: chi
   // non ha configurato eredita l'azienda, chi ha configurato viene rispettato.
+  const [territorioPredefinito, setTerritorioPredefinito] = useState<Territorio>(TERRITORIO_BASE)
   const [contrattoRegole, setContrattoRegole] = useState<Record<string, ContrattoAzione> | null>(null)
   // 25/08/2026: sezioni del form spente dagli Interruttori ON/OFF di QUESTO
   // business (`booking_form_off` + le sezioni Centralina spente). Fino a oggi
@@ -1722,13 +1731,14 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   const configRowId = businessRowForServiceType(serviceType)
   useEffect(() => {
     let cancelled = false
-    type ProCfg = { deposits?: Record<string, unknown>; automations?: ProAutomations; contratto_modifica?: Record<string, ContrattoAzione> }
+    type ProCfg = { deposits?: Record<string, unknown>; automations?: ProAutomations; contratto_modifica?: Record<string, ContrattoAzione>; [TERRITORIO_CONFIG_KEY]?: unknown }
     const applica = (business: ProCfg | null, main: ProCfg | null) => {
       const scegli = <T,>(pick: (c: ProCfg) => T | undefined | null): T | null =>
         (business ? pick(business) : null) ?? (main ? pick(main) : null) ?? null
       setProDeposits(scegli<Record<string, unknown>>(c => c.deposits))
       setCoeffFlags(buildCoeffFlags(scegli<ProAutomations>(c => c.automations) || undefined))
       setPctContanti(percentualeContanti(scegli<ProAutomations>(c => c.automations) || undefined))
+      setTerritorioPredefinito(normalizzaTerritorio(scegli<unknown>(c => c[TERRITORIO_CONFIG_KEY])))
       setContrattoRegole(scegli<Record<string, ContrattoAzione>>(c => c.contratto_modifica))
       // Gli interruttori del form vivono SOLO sulla riga del business: qui non
       // c'e' fallback su `main`, altrimenti una sezione spenta su Terra
@@ -5348,6 +5358,10 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       garante_email: booking.booking_details?.garante_veicolo?.email || '',
       km_overage_fee: booking.km_overage_fee ? (booking.km_overage_fee).toFixed(2) : '',
       include_cauzione_veicoli: !!booking.booking_details?.include_cauzione_veicoli,
+      vedere_quadro_strumenti: booking.booking_details?.vedere_quadro_strumenti !== false,
+      km_consegna: String(booking.booking_details?.km_consegna ?? ''),
+      carburante_riconsegna: String(booking.booking_details?.carburante_riconsegna ?? ''),
+      territorio: territorioPrenotazione(booking.booking_details, booking.created_at),
       unlimited_km: booking.booking_details?.unlimited_km === true
         || booking.booking_details?.km_limit === 'Illimitati'
         // Website-created bookings store unlimited in kmPackage.type / includedKm.
@@ -7811,6 +7825,19 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
           // booking_details. Stesso campo letto da PreventiviTab quando
           // converte un preventivo in booking.
           include_cauzione_veicoli: !!formData.include_cauzione_veicoli,
+          // Km, carburante e territorio del contratto (solo flotta auto).
+          ...(isAltroBusiness ? {} : {
+            vedere_quadro_strumenti: formData.vedere_quadro_strumenti,
+            km_consegna: formData.km_consegna.trim(),
+            carburante_riconsegna: formData.carburante_riconsegna.trim(),
+            // Si salva sempre il territorio che l'operatore vede: cambiare poi
+            // il predefinito non tocca le prenotazioni gia' fatte.
+            ...(formData.territorio?.tipo === '' ? {} : {
+              territorio_consentito: formData.territorio && testoTerritorio(formData.territorio as Territorio).trim()
+                ? formData.territorio
+                : territorioPredefinito,
+            }),
+          }),
           // KM Limit
           km_limit: formData.unlimited_km ? 'Illimitati' : formData.km_limit,
           unlimited_km: formData.unlimited_km,
@@ -9507,6 +9534,10 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       include_cauzione_veicoli: false,
       unlimited_km: false,
       km_limit: DEFAULT_KM_LIMIT,
+      vedere_quadro_strumenti: true,
+      km_consegna: '',
+      carburante_riconsegna: '',
+      territorio: null,
       km_package_id: '',
       km_package_qty: 1,
       // Home Delivery & Pickup
@@ -11196,6 +11227,17 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                       onChange={(e) => setFormData({ ...formData, pickup_fee: e.target.value })} placeholder="0.00" />
                   </div>
                 )}
+                {/* 15/12/2026 (direzione): dove puo' circolare il veicolo. Va sul contratto. */}
+                {!isAltroBusiness && (
+                  <div className="mt-3">
+                    <TerritorioCampo
+                      label="Territorio consentito"
+                      valore={formData.territorio ?? territorioPredefinito}
+                      onChange={(territorio) => setFormData(prev => ({ ...prev, territorio }))}
+                      vuotoDiventa={testoTerritorio(territorioPredefinito)}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* AUTISTA — appare quando ritiro e/o riconsegna NON sono la sede
@@ -11719,6 +11761,39 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                   placeholder="es. 150 (Lascia vuoto se Illimitati)"
                   disabled={formData.unlimited_km}
                 />
+                {/* 15/12/2026 (direzione): casella spuntata di default = sul
+                    contratto "Vedere quadro strumenti" e campi bloccati. */}
+                {!isAltroBusiness && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <Input
+                        label="Km alla consegna"
+                        value={formData.vedere_quadro_strumenti ? VEDERE_QUADRO : formData.km_consegna}
+                        onChange={(e) => { const v = e.target.value; setFormData(prev => ({ ...prev, km_consegna: v })) }}
+                        placeholder="es. 12500"
+                        maxLength={30}
+                        disabled={formData.vedere_quadro_strumenti}
+                      />
+                      <Input
+                        label="Carburante alla riconsegna"
+                        value={formData.vedere_quadro_strumenti ? VEDERE_QUADRO : formData.carburante_riconsegna}
+                        onChange={(e) => { const v = e.target.value; setFormData(prev => ({ ...prev, carburante_riconsegna: v })) }}
+                        placeholder="es. pieno, 8/8"
+                        maxLength={30}
+                        disabled={formData.vedere_quadro_strumenti}
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={formData.vedere_quadro_strumenti}
+                        onChange={(e) => { const v = e.target.checked; setFormData(prev => ({ ...prev, vedere_quadro_strumenti: v })) }}
+                        className="w-4 h-4 accent-dr7-gold"
+                      />
+                      <span className="text-theme-text-primary">Vedere quadro strumenti</span>
+                    </label>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -13685,6 +13760,13 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                               ? `€${selectedBooking.deposit_amount || selectedBooking.booking_details?.deposit}`
                               : 'N/A'
                         }</span></div>
+                        {!isAltroBusiness && (
+                          <>
+                        <div><span className="text-theme-text-muted">Territorio consentito:</span> <span className="text-theme-text-primary">{territorioContratto(selectedBooking.booking_details, selectedBooking.created_at, territorioPredefinito) || 'Non indicato'}</span></div>
+                        <div><span className="text-theme-text-muted">Km alla consegna:</span> <span className="text-theme-text-primary">{quadroContratto(selectedBooking.booking_details).km}</span></div>
+                        <div><span className="text-theme-text-muted">Carburante alla riconsegna:</span> <span className="text-theme-text-primary">{quadroContratto(selectedBooking.booking_details).carburante}</span></div>
+                          </>
+                        )}
                         <div><span className="text-theme-text-muted">KM:</span> <span className="text-theme-text-primary">{(() => {
                           const bd = selectedBooking.booking_details as Record<string, unknown> | undefined;
                           const isUnlimitedFlag = bd?.unlimited_km === true

@@ -68,6 +68,7 @@ const CAMPI_PER_VOCE: Record<string, string[]> = {
     'pickup_location', 'dropoff_location',
     'delivery_street', 'delivery_city', 'delivery_zip', 'delivery_province',
     'pickup_street', 'pickup_city', 'pickup_zip', 'pickup_province',
+    'territorio',
   ],
   // 17/10/2026: anche i fideiussori del form (garante_1..3_*, garante_count).
   // Prima la voce guardava solo il garante veicolo: aggiungere o cambiare un
@@ -82,7 +83,7 @@ const CAMPI_PER_VOCE: Record<string, string[]> = {
   assicurazioni: ['insurance_option'],
   cauzione: ['deposit', 'deposit_status', 'deposit_option_id', 'include_cauzione_veicoli'],
   servizi_extra: ['experience_services', 'dr7_flex', 'km_packages', 'delivery_enabled', 'pickup_enabled'],
-  km: ['km_limit', 'km_overage_fee', 'unlimited_km'],
+  km: ['km_limit', 'km_overage_fee', 'unlimited_km', 'vedere_quadro_strumenti', 'km_consegna', 'carburante_riconsegna'],
   metodo_pagamento: ['payment_method'],
 }
 
