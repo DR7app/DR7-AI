@@ -8,10 +8,13 @@ import {
   CONFIG_RATE_DEFAULT, ETICHETTE_FREQUENZA, GIORNI_SETTIMANA, RATE_CONFIG_KEY,
   calcolaPianoAGruppi, normalizzaConfigRate, oggiRoma, type ConfigRate, type Frequenza,
 } from '../../../utils/pianoRate'
-import { creaPianoRate, inviaContrattoRate, type BozzaPianoRate } from '../../../utils/creaPianoRate'
+import { creaPianoRate, inviaContrattoRate, inviaContrattoVendita, type BozzaPianoRate } from '../../../utils/creaPianoRate'
 import { erroreIban, IBAN_VUOTO, pianiSuConto, type DatiIban } from '../../../utils/ibanRate'
 import { formatIbanGroups } from '../../../utils/ibanValidation'
+import { erroreVendita, venditaNonPossibile, type DatiVendita, type VenditaSalvata } from '../../../utils/venditaRate'
+import type { DatiLibretto } from '../../../utils/libretto'
 import CambiaCartaRate from './CambiaCartaRate'
+import CaricaLibretto from './CaricaLibretto'
 
 /**
  * PAGAMENTO A RATE nella prenotazione (11/12/2026, direzione).
@@ -25,6 +28,8 @@ import CambiaCartaRate from './CambiaCartaRate'
  * Ogni piano ha il suo contratto, IN PIU' di quello di noleggio:
  * "Autorizzazione all'addebito automatico" (Mod. SDD-01 rev. 4, parte B
  * carta), compilato e mandato in firma con DR7 Trust appena il piano nasce.
+ * 15/12/2026 (direzione): per le auto anche il contratto di VENDITA (anticipo,
+ * rate, riscatto finale), con i dati del libretto e i km chiesti qui sotto.
  *
  * Due modi:
  *  - prenotazione gia' salvata (bookingId): le rate si creano col pulsante;
@@ -71,7 +76,7 @@ const dataIt = (iso: string | null) => {
 const NUOVA_CARTA = '__nuova__'
 const centesimi = (v: string) => Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 100)
 
-export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoEur, onBozza, onAcconto }: {
+export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoEur, onBozza, onAcconto, veicolo, kmConsegna }: {
   bookingId?: string | null
   customerId?: string | null
   totaleEur: number
@@ -80,6 +85,9 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   onBozza?: (bozza: BozzaPianoRate | null) => void
   /** 11/12/2026: acconto scritto nel riquadro = Importo Pagato e stato pagamento della prenotazione. */
   onAcconto?: (eur: string) => void
+  /** Auto della flotta: attiva il contratto di vendita. Assente su Mare, Aria e Soggiorni. */
+  veicolo?: { id: string; targa: string } | null
+  kmConsegna?: string
 }) {
   const modoBozza = !bookingId
   const [disponibile, setDisponibile] = useState<boolean | null>(null)
@@ -104,6 +112,14 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
   // 15/12/2026 (direzione): IBAN da addebitare al posto della carta.
   const [conIban, setConIban] = useState(false)
   const [iban, setIban] = useState<DatiIban>(IBAN_VUOTO)
+  // 15/12/2026 (direzione): contratto di vendita, quello che il gestionale non sa gia'.
+  const [riscatto, setRiscatto] = useState('')
+  const [riscattoData, setRiscattoData] = useState('')
+  const [anticipoData, setAnticipoData] = useState(oggiRoma())
+  const [telaio, setTelaio] = useState('')
+  const [immatricolazione, setImmatricolazione] = useState('')
+  const [km, setKm] = useState(() => (kmConsegna || '').replace(/\D/g, ''))
+  const [vendita, setVendita] = useState<VenditaSalvata | null>(null)
   const [salvataggio, setSalvataggio] = useState(false)
   const [invioId, setInvioId] = useState<string | null>(null)
 
@@ -135,6 +151,8 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
     const lista = eP ? [] : ((p || []) as Piano[])
     const suConto = await pianiSuConto(supabase, lista.map(x => x.id)).catch(() => new Map<string, string>())
     setPiani(lista.map(x => ({ ...x, iban: suConto.get(x.id) || null })))
+    const { data: pren } = await supabase.from('bookings').select('booking_details').eq('id', bookingId).maybeSingle()
+    setVendita(((pren?.booking_details as Record<string, unknown> | null)?.vendita_rate as VenditaSalvata | undefined) || null)
   }, [bookingId])
 
   useEffect(() => { void carica() }, [carica])
@@ -162,22 +180,63 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
       })
   }, [customerId])
 
+  const veicoloId = veicolo?.id || null
+  useEffect(() => {
+    setTelaio(''); setImmatricolazione('')
+    if (!veicoloId) return
+    let attivo = true
+    supabase.from('vehicles').select('chassis_number, metadata').eq('id', veicoloId).maybeSingle().then(({ data }) => {
+      if (!attivo || !data) return
+      const meta = (data.metadata || {}) as Record<string, string | undefined>
+      setTelaio(String(data.chassis_number || meta.chassis_number || meta.telaio || '').toUpperCase().replace(/[^A-Z0-9]/g, ''))
+      setImmatricolazione(meta.prima_immatricolazione || '')
+    })
+    return () => { attivo = false }
+  }, [veicoloId])
+
+  function leggiLibretto(d: DatiLibretto) {
+    const targa = (veicolo?.targa || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+    if (d.targa && targa && d.targa !== targa) {
+      toast.error(`Il libretto e' di un'altra auto: targa ${d.targa}, sulla prenotazione ${targa}`, { duration: 9000 })
+      return
+    }
+    if (d.telaio) setTelaio(d.telaio)
+    if (d.immatricolazione) setImmatricolazione(d.immatricolazione)
+    const mancano = [!d.telaio && 'telaio', !d.immatricolazione && 'prima immatricolazione'].filter(Boolean)
+    if (mancano.length) toast.error(`Non letto dal libretto: ${mancano.join(' e ')}. Controlla e scrivi a mano.`, { duration: 8000 })
+    else toast.success('Libretto letto: telaio e prima immatricolazione compilati')
+  }
+
+  const riscattoCents = veicoloId ? centesimi(riscatto) : 0
   const restoCents = Math.max(0, Math.round(totaleEur * 100) - Math.round(pagatoEur * 100))
   const anteprima = useMemo(() => {
     const base = calcolaPianoAGruppi({
       gruppi: gruppi.map(g => ({ n: Math.round(Number(g.n)) || null, importoCents: centesimi(g.importo) })),
-      restoCents, frequenza, giorno, giorno2, inizio,
+      restoCents: Math.max(0, restoCents - riscattoCents), frequenza, giorno, giorno2, inizio,
     })
     // Scadenze a mano, poi in ordine di data e rinumerate.
     return base
       .map((r, i) => ({ ...r, posizione: i, scadenza: dateMano[i] || r.scadenza }))
       .sort((a, b) => a.scadenza.localeCompare(b.scadenza) || a.posizione - b.posizione)
       .map((r, i) => ({ ...r, numero: i + 1 }))
-  }, [restoCents, gruppi, frequenza, giorno, giorno2, inizio, dateMano])
-  const totalePianoCents = anteprima.reduce((t, r) => t + r.importo_cents, 0)
+  }, [restoCents, riscattoCents, gruppi, frequenza, giorno, giorno2, inizio, dateMano])
+  const totalePianoCents = anteprima.reduce((t, r) => t + r.importo_cents, 0) + riscattoCents
+  const anticipoCents = Math.round(pagatoEur * 100)
+  const datiVendita = useMemo<DatiVendita>(() => ({
+    telaio, immatricolazione, km, anticipoCents, anticipoData: anticipoCents > 0 ? anticipoData : '',
+    riscattoCents, riscattoData: riscattoCents > 0 ? riscattoData : '',
+  }), [telaio, immatricolazione, km, anticipoCents, anticipoData, riscattoCents, riscattoData])
+  // Auto: il contratto di vendita c'e' sempre, salvo piani che il modello non prevede.
+  const venditaEsclusa = veicoloId
+    ? venditaNonPossibile({ conIban, rate: anteprima, giorni: frequenza === 'due_volte_mese' ? [giorno, giorno2] : frequenza === 'mensile' ? [giorno] : [] })
+    : null
+  const conVendita = !!veicoloId && !venditaEsclusa
 
   const bozza = useMemo<BozzaPianoRate | null>(() => {
     if (!aperto || !anteprima.length || anteprima.length > config.max_rate) return null
+    const rateBase = anteprima.map(({ numero, scadenza, importo_cents }) => ({ numero, scadenza, importo_cents }))
+    const problemaRiscatto = riscattoCents > 0 && (!riscattoData || rateBase.some(r => r.scadenza >= riscattoData))
+      ? 'il riscatto finale vuole una data dopo l\'ultima rata' : null
     return {
       rataCents: centesimi(importoRata),
       frequenza,
@@ -187,9 +246,12 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
       cartaEtichetta: conIban ? null : carte.find(c => c.contractId === carta)?.etichetta || null,
       nuovaCarta: !conIban && carta === NUOVA_CARTA,
       iban: conIban ? iban : null,
-      rate: anteprima.map(({ numero, scadenza, importo_cents }) => ({ numero, scadenza, importo_cents })),
+      // Il riscatto e' l'ultima quota del prezzo: si addebita come le rate.
+      rate: riscattoCents > 0 ? [...rateBase, { numero: rateBase.length + 1, scadenza: riscattoData, importo_cents: riscattoCents }] : rateBase,
+      vendita: conVendita ? datiVendita : null,
+      problema: problemaRiscatto || (conVendita ? erroreVendita(datiVendita, rateBase, restoCents) : null),
     }
-  }, [aperto, anteprima, config.max_rate, importoRata, frequenza, giorno, giorno2, carta, carte, conIban, iban])
+  }, [aperto, anteprima, config.max_rate, importoRata, frequenza, giorno, giorno2, carta, carte, conIban, iban, conVendita, datiVendita, restoCents, riscattoCents, riscattoData])
 
   // Prenotazione nuova: il piano scelto sale a ReservationsTab, che lo crea dopo il Salva.
   // Niente azzeramento allo smontaggio: un passaggio di conferma (OTP, avvisi)
@@ -213,9 +275,10 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
     if (anteprima.length > config.max_rate) return toast.error(`Troppe rate (${anteprima.length}): il massimo in Centralina Pro e' ${config.max_rate}`)
     if (!bozza) return
     if (problemaIban) return toast.error(problemaIban)
-    const testo = `Creare ${anteprima.length} rate per ${euro(restoCents)}?\n\n`
+    if (bozza.problema) return toast.error(`Pagamento a rate: ${bozza.problema}`, { duration: 8000 })
+    const testo = `Creare ${bozza.rate.length} rate per ${euro(totalePianoCents)}${riscattoCents > 0 ? ' (compreso il riscatto finale)' : ''}?\n\n`
       + `${conIban ? `Ogni rata si addebita sull'IBAN ${formatIbanGroups(iban.iban)}: l'addebito lo dispone la banca, il gestionale non manda link.` : carta !== NUOVA_CARTA ? 'Ogni rata si addebita sulla carta scelta; se non passa, parte il link di pagamento.' : 'Nuova carta: dopo il contratto, al cliente parte il link per registrare la carta (verifica a 0 euro, nessun addebito).'}\n\n`
-      + 'Al cliente parte subito, in firma con DR7 Trust, l\'Autorizzazione all\'addebito automatico.\n\n'
+      + `Al cliente parte subito, in firma con DR7 Trust, l'Autorizzazione all'addebito automatico${conVendita ? ' e il contratto di vendita del veicolo' : ''}.\n\n`
       + 'Totale e Importo Pagato devono essere gia\' salvati sulla prenotazione.'
     if (!window.confirm(testo)) return
     setSalvataggio(true)
@@ -223,6 +286,12 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
       const esito = await creaPianoRate(bookingId, bozza, ultimoNumero)
       toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto inviato in firma' : ''}${esito.linkCartaInviato ? ', link per la carta inviato' : ''}`)
       if (esito.avviso) toast.error(esito.avviso, { duration: 9000 })
+      if (esito.vendita) {
+        const v = await inviaContrattoVendita(bookingId)
+        if (!v.ok) toast.error('Contratto di vendita non inviato: ' + v.errore, { duration: 9000 })
+        else if (v.avviso) toast.error(v.avviso, { duration: 9000 })
+        else toast.success('Contratto di vendita inviato in firma')
+      }
       setAperto(false)
       await carica()
     } catch (e) {
@@ -252,6 +321,22 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
       else if (esito.documentoUrl) window.open(esito.documentoUrl, '_blank', 'noopener')
       await carica()
     } finally {
+      setInvioId(null)
+    }
+  }
+
+  async function contrattoVendita(invia: boolean) {
+    if (!bookingId || !vendita) return
+    if (invia && !window.confirm('Mandare in firma il contratto di vendita del veicolo? I link di firma precedenti, non ancora firmati, non valgono piu\'.')) return
+    setInvioId('vendita')
+    try {
+      const esito = await inviaContrattoVendita(bookingId, invia)
+      if (!esito.ok) return toast.error('Contratto di vendita non generato: ' + esito.errore, { duration: 8000 })
+      if (esito.avviso) toast.error(esito.avviso, { duration: 9000 })
+      else if (invia) toast.success('Contratto di vendita inviato in firma')
+      else if (esito.documentoUrl) window.open(esito.documentoUrl, '_blank', 'noopener')
+    } finally {
+      await carica()
       setInvioId(null)
     }
   }
@@ -294,6 +379,20 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             <button type="button" disabled={invioId === p.id} onClick={() => contratto(p, false)} className="text-dr7-gold hover:underline disabled:opacity-50">Scarica contratto</button>
             <button type="button" disabled={invioId === p.id} onClick={() => contratto(p, true)} className="text-dr7-gold hover:underline disabled:opacity-50">{p.firma_inviata_at ? 'Rinvia in firma' : 'Invia in firma'}</button>
           </span>
+          {vendita?.pianoId === p.id && (
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
+              <span className="text-theme-text-secondary">
+                Contratto di vendita{' — '}
+                {vendita.errore
+                  ? <span className="text-red-600 dark:text-red-400">{vendita.firma_inviata_at ? '' : 'non partito: '}{vendita.errore}</span>
+                  : vendita.firma_inviata_at ? <span>in firma dal {dataIt(vendita.firma_inviata_at)}</span> : <span>non ancora inviato</span>}
+              </span>
+              <span className="flex gap-3">
+                <button type="button" disabled={invioId === 'vendita'} onClick={() => contrattoVendita(false)} className="text-dr7-gold hover:underline disabled:opacity-50">Scarica vendita</button>
+                <button type="button" disabled={invioId === 'vendita'} onClick={() => contrattoVendita(true)} className="text-dr7-gold hover:underline disabled:opacity-50">{vendita.firma_inviata_at ? 'Rinvia in firma' : 'Invia in firma'}</button>
+              </span>
+            </div>
+          )}
           {!p.iban && rate.some(r => r.stato === 'da_pagare') && (
             <div className="w-full">
               <CambiaCartaRate pianoId={p.id} customerId={customerId || null} cartaAttuale={p.contract_id} onCambiata={() => { void carica() }} />
@@ -484,6 +583,58 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
             </div>
           </div>
 
+          {veicoloId && (
+            <div className="p-3 rounded-lg border border-theme-border space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-theme-text-secondary">Contratto di vendita</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-theme-text-secondary mb-1">Riscatto finale (€, vuoto se non c'e')</label>
+                  <MoneyInput value={riscatto} onChange={v => { setRiscatto(v); setDateMano({}) }} className={stile} />
+                </div>
+                {riscattoCents > 0 && (
+                  <div>
+                    <label className="block text-xs text-theme-text-secondary mb-1">Riscatto da versare entro il</label>
+                    <EuropeanDateInput value={riscattoData} onChange={setRiscattoData} className={stile} />
+                  </div>
+                )}
+              </div>
+              {venditaEsclusa ? (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  Con questo piano il contratto di vendita NON parte: {venditaEsclusa}. Noleggio e autorizzazione all'addebito partono comunque.
+                </p>
+              ) : (
+                <>
+                  <CaricaLibretto customerId={null} soloLettura onDati={leggiLibretto}
+                    nota="Libretto dell'auto venduta, foto o PDF. Compila telaio e prima immatricolazione; oppure scrivili a mano." />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs text-theme-text-secondary mb-1">Telaio</label>
+                      <input type="text" autoComplete="off" maxLength={17} value={telaio} placeholder="17 caratteri"
+                        onChange={e => setTelaio(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} className={stile} />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-theme-text-secondary mb-1">Prima immatricolazione</label>
+                      <EuropeanDateInput value={immatricolazione} onChange={setImmatricolazione} className={stile} />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-theme-text-secondary mb-1">Km alla consegna</label>
+                      <input type="text" inputMode="numeric" autoComplete="off" value={km}
+                        onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={stile} />
+                    </div>
+                    {anticipoCents > 0 && (
+                      <div>
+                        <label className="block text-xs text-theme-text-secondary mb-1">Anticipo versato il</label>
+                        <EuropeanDateInput value={anticipoData} onChange={setAnticipoData} className={stile} />
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-theme-text-muted">Cliente, auto, prezzo, rate e garante si compilano da soli. Parte in firma insieme al contratto di noleggio.</p>
+                </>
+              )}
+              {bozza?.problema && <p className="text-xs text-red-600 dark:text-red-400">Da completare: {bozza.problema}.</p>}
+            </div>
+          )}
+
           {anteprima.length > 0 && (
             <div className="text-xs text-theme-text-muted bg-theme-bg-tertiary rounded-lg p-2 max-h-40 overflow-y-auto">
               {anteprima.map(r => (
@@ -496,7 +647,7 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
                 </div>
               ))}
               <div className="flex justify-between pt-1 border-t border-theme-border mt-1">
-                <span>Totale rate</span>
+                <span>{riscattoCents > 0 ? `Totale rate + riscatto ${euro(riscattoCents)}` : 'Totale rate'}</span>
                 <span className="text-theme-text-primary tabular-nums">{euro(totalePianoCents)}</span>
               </div>
               {totalePianoCents !== restoCents && (
@@ -513,14 +664,14 @@ export default function PianoRateBox({ bookingId, customerId, totaleEur, pagatoE
           {modoBozza ? (
             <p className="text-xs text-theme-text-muted">
               {bozza
-                ? `${bozza.rate.length} rate: si creano al Salva della prenotazione e parte in firma l'Autorizzazione all'addebito automatico, insieme al contratto di noleggio.`
+                ? `${bozza.rate.length} rate: si creano al Salva della prenotazione e partono in firma insieme il contratto di noleggio, ${conVendita ? 'il contratto di vendita e ' : ''}l'Autorizzazione all'addebito automatico.`
                 : restoCents <= 0 ? 'Nessuna rata verra\' creata: niente da rateizzare.' : 'Inserisci numero e importo delle rate per vedere il piano.'}
             </p>
           ) : (
             <>
             <p className="text-xs text-theme-text-muted">
               {bozza
-                ? `${bozza.rate.length} rate: si creano al Salva della prenotazione (o subito con il tasto qui sotto) e parte in firma l'Autorizzazione all'addebito automatico.`
+                ? `${bozza.rate.length} rate: si creano al Salva della prenotazione (o subito con il tasto qui sotto) e parte in firma l'Autorizzazione all'addebito automatico${conVendita ? ', con il contratto di vendita' : ''}.`
                 : restoCents <= 0 ? 'Nessuna rata verra\' creata: niente da rateizzare.' : 'Inserisci numero e importo delle rate per vedere il piano.'}
             </p>
             <div className="flex justify-end gap-2">

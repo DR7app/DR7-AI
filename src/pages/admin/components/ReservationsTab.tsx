@@ -20,7 +20,7 @@ import {
 } from '../../../utils/meteoConfig'
 import { mareFormSectionsOff } from './mareFormSections'
 import PianoRateBox from './PianoRateBox'
-import { creaPianoRate, chiediNuovaCarta, type BozzaPianoRate } from '../../../utils/creaPianoRate'
+import { creaPianoRate, chiediNuovaCarta, inviaContrattoVendita, type BozzaPianoRate } from '../../../utils/creaPianoRate'
 import { erroreIban } from '../../../utils/ibanRate'
 import { soloRca } from '../../../utils/clausolaKasko'
 import { intestatarioEIlCliente, postoGarante, proprietarioNelGarante, senzaGarante, type DatiLibretto } from '../../../utils/libretto'
@@ -795,6 +795,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   const metodoPrimaDelleRateRef = useRef<string>('')
   /** Link di firma in attesa: il contratto non c'e' ancora (dati cliente da completare). */
   const firmaDaInviareRef = useRef<{ bookingId: string; resign: boolean; immediato: boolean } | null>(null)
+  /** Prenotazione a rate il cui contratto di vendita aspetta quello di noleggio. */
+  const venditaDaInviareRef = useRef<string | null>(null)
   // 11/12/2026 (direzione): "Rinvia tokenizzazione" nel menu Gestisci delle
   // prenotazioni con un piano a rate attivo. booking_id -> id del piano.
   const [pianiRateAttivi, setPianiRateAttivi] = useState<Record<string, string>>({})
@@ -4218,6 +4220,14 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     }
   }
 
+  /** Contratto di vendita delle prenotazioni a rate: riporta il numero del noleggio, quindi parte dopo. */
+  async function inviaVendita(bookingId: string) {
+    const esito = await inviaContrattoVendita(bookingId)
+    if (!esito.ok) toast.error(`Contratto di vendita non inviato: ${esito.errore}. Rinvialo dal riquadro Pagamento a rate.`, { duration: 10000 })
+    else if (esito.avviso) toast.error(esito.avviso, { duration: 10000 })
+    else toast.success('Contratto di vendita inviato per firma', { duration: 6000 })
+  }
+
   async function handleGenerateContract(booking: Booking, auto?: boolean, opts?: { reconduct?: boolean; resign?: boolean; ignoraDatiMancanti?: boolean }) {
     logger.log('[ReservationsTab] 🖱️ Generating contract for booking:', booking.id)
     if (!booking.id) {
@@ -4373,6 +4383,10 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       // Reload data to show the contract link in the UI
       await loadData()
       if (data.url) await inviaFirmaInAttesa(booking.id, wasReconducted)
+      if (data.url && venditaDaInviareRef.current === booking.id) {
+        venditaDaInviareRef.current = null
+        await inviaVendita(booking.id)
+      }
       return { reconducted: wasReconducted, signed: !!data.signed, inAttesa: false }
     } catch (error: unknown) {
       const _errMsg = error instanceof Error ? error.message : String(error)
@@ -8350,6 +8364,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       // nasceva solo col tasto "Crea X rate": col Salva non partiva nulla.
       const idPerRate = editingId || insertedBooking?.id
       const pianoNuovo = !!bozzaRateRef.current
+      let venditaNuova = false
       if (idPerRate && bozzaRateRef.current) {
         const bozzaRate = bozzaRateRef.current
         bozzaRateRef.current = null
@@ -8361,6 +8376,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
             numeroDa = (vecchie || []).reduce((m: number, r: { numero: number }) => Math.max(m, r.numero || 0), 0)
           }
           const esito = await creaPianoRate(idPerRate, bozzaRate, numeroDa)
+          venditaNuova = esito.vendita
           toast.success(`Piano di ${esito.nRate} rate creato${esito.pratica ? ` — pratica n. ${esito.pratica}` : ''}${esito.firmaInviata ? ': contratto delle rate inviato in firma' : ''}${esito.linkCartaInviato ? ', link per la carta inviato' : ''}`, { duration: 6000 })
           if (esito.avviso) toast.error(esito.avviso, { duration: 9000 })
           void caricaPianiRate()
@@ -9130,6 +9146,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       let contractReconducted = false
       let contrattoInAttesa = false
       firmaDaInviareRef.current = null
+      venditaDaInviareRef.current = null
       try {
         const genRes = await handleGenerateContract(insertedBooking, true, { reconduct: reconductThisSave, resign: azioneContratto.rifirma })
         contractReconducted = !!genRes?.reconducted
@@ -9562,6 +9579,12 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
         }
       }
 
+      // 15/12/2026 (direzione): a rate = noleggio, vendita e autorizzazione insieme.
+      if (venditaNuova && insertedBooking?.id) {
+        if (contrattoInAttesa) venditaDaInviareRef.current = insertedBooking.id
+        else await inviaVendita(insertedBooking.id)
+      }
+
       setShowForm(false)
       setEditingId(null)
       setNewCustomerMode(false)
@@ -9586,6 +9609,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     // altrimenti la prenotazione nasce e le rate no.
     const problemaIban = bozzaRateRef.current?.iban ? erroreIban(bozzaRateRef.current.iban) : null
     if (problemaIban) { toast.error(`Pagamento a rate: ${problemaIban}`); return }
+    if (bozzaRateRef.current?.problema) { toast.error(`Pagamento a rate: ${bozzaRateRef.current.problema}`, { duration: 8000 }); return }
     // "A rate" senza un piano = nessuno incassa: meglio dirlo prima di salvare.
     const metodoAllApertura = editFormSnapshotRef.current?.payment_method as string | undefined
     if (isARate(formData.payment_method) && !bozzaRateRef.current && !(editingId && (pianiRateAttivi[editingId] || isARate(metodoAllApertura)))) {
@@ -12565,6 +12589,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                     })
                   }}
                   customerId={formData.customer_id || null}
+                  veicolo={!isAltroBusiness && formData.vehicle_id ? { id: formData.vehicle_id, targa: vehicles.find(v => v.id === formData.vehicle_id)?.plate || '' } : null}
+                  kmConsegna={formData.vedere_quadro_strumenti ? '' : formData.km_consegna}
                   totaleEur={parseFloat(String(formData.total_amount || '0').replace(',', '.')) || 0}
                   pagatoEur={parseFloat(String(formData.amount_paid || '0').replace(',', '.')) || 0}
                 />

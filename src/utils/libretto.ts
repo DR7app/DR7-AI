@@ -9,6 +9,8 @@ export interface DatiLibretto {
   modello: string
   /** Anno di prima immatricolazione (campo B), '' se non letto. */
   anno: string
+  /** Data di prima immatricolazione YYYY-MM-DD, '' se non letta per intero. */
+  immatricolazione: string
   /** Campo E, '' se non sono 17 caratteri validi. */
   telaio: string
   intestatario: {
@@ -32,6 +34,7 @@ export function normalizzaLibretto(grezzo: unknown): DatiLibretto {
     marca: testo(g.marca),
     modello: testo(g.modello),
     anno: testo(g.prima_immatricolazione).match(/(19|20)\d{2}/)?.[0] || '',
+    immatricolazione: testo(g.prima_immatricolazione).match(/^(19|20)\d{2}-\d{2}-\d{2}$/)?.[0] || '',
     telaio: /^[A-HJ-NPR-Z0-9]{17}$/.test(codice(g.telaio)) ? codice(g.telaio) : '',
     intestatario: {
       nome: testo(g.nome), cognome: testo(g.cognome),

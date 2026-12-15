@@ -17,8 +17,11 @@ const BUCKET = 'customer-documents'
  * documenti del cliente (Libretto Fronte / Retro). Non sostituisce i libretti
  * gia' caricati: un cliente puo' lasciare veicoli diversi.
  */
-export default function CaricaLibretto({ customerId, onDati }: {
+export default function CaricaLibretto({ customerId, onDati, soloLettura, nota }: {
   customerId: string | null
+  /** 15/12/2026: libretto di un'auto DR7 (contratto di vendita): si legge e basta, non va nei documenti del cliente. */
+  soloLettura?: boolean
+  nota?: string
   onDati: (dati: DatiLibretto) => void
 }) {
   const campo = useRef<HTMLInputElement>(null)
@@ -58,6 +61,7 @@ export default function CaricaLibretto({ customerId, onDati }: {
     } finally {
       setLeggendo(false)
     }
+    if (soloLettura) return
     if (!customerId) return void toast('Dati compilati. Il file non e\' salvato: scegli prima il cliente per tenerlo nei suoi documenti.', { duration: 8000 })
     try {
       await salva(file, customerId)
@@ -75,7 +79,7 @@ export default function CaricaLibretto({ customerId, onDati }: {
         className="w-full sm:w-auto px-4 py-2 rounded-lg border border-theme-border text-sm text-theme-text-primary hover:bg-theme-bg-hover disabled:opacity-50">
         {leggendo ? 'Lettura del libretto...' : 'Carica libretto'}
       </button>
-      <p className="text-xs text-theme-text-muted mt-1">Foto o PDF, fronte e retro insieme. Compila da solo targa, veicolo e proprietario: controlla prima di salvare.</p>
+      <p className="text-xs text-theme-text-muted mt-1">{nota || 'Foto o PDF, fronte e retro insieme. Compila da solo targa, veicolo e proprietario: controlla prima di salvare.'}</p>
     </div>
   )
 }

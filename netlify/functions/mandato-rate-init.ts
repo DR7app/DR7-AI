@@ -116,7 +116,8 @@ export const handler: Handler = async (event) => {
     const oggi = dataIt(new Date().toISOString())
 
     // 11/12/2026: rate a gruppi (es. 5 da 500 e poi 4 da 280). Un importo solo
-    // (con l'ultima rata di resto) resta scritto come prima.
+    // (con l'ultima rata di resto) resta scritto come prima. Un'ultima piu'
+    // alta e' il riscatto finale (15/12/2026): va detta.
     const importoRataContratto = (importi: number[], rataCents: number): string => {
       const blocchi: { n: number; c: number }[] = []
       for (const c of importi) {
@@ -124,7 +125,7 @@ export const handler: Handler = async (event) => {
         if (u && u.c === c) u.n++
         else blocchi.push({ n: 1, c })
       }
-      if (blocchi.length <= 1 || (blocchi.length === 2 && blocchi[1].n === 1)) return euro(rataCents)
+      if (blocchi.length <= 1 || (blocchi.length === 2 && blocchi[1].n === 1 && blocchi[1].c < blocchi[0].c)) return euro(rataCents)
       if (blocchi.length === 2) return blocchi.map(x => `${x.n} x ${euro(x.c)}`).join(' + ')
       return 'Variabile, vedi piano rate'
     }

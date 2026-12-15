@@ -59,8 +59,8 @@ const ORO = rgb(0.56, 0.45, 0.21)
 /** Alto della X nel riquadro "A · Conto corrente". */
 const TOP_CONTO = 355
 
-function caricaAsset(nome: string): Uint8Array {
-  const rel = path.join('netlify', 'functions', 'assets', 'mandato-rate', nome)
+export function caricaAsset(nome: string, cartella = 'mandato-rate'): Uint8Array {
+  const rel = path.join('netlify', 'functions', 'assets', cartella, nome)
   const basi = [process.env.LAMBDA_TASK_ROOT, process.cwd(), typeof __dirname !== 'undefined' ? path.join(__dirname, '..', '..', '..') : undefined]
   for (const base of basi) {
     if (!base) continue
@@ -70,7 +70,7 @@ function caricaAsset(nome: string): Uint8Array {
 }
 
 /** Scrive `testo` a (x, baseline top), rimpicciolendo il carattere finche' entra in `largMax`. */
-function scrivi(pg: PDFPage, font: PDFFont, testo: string, x: number, top: number, largMax: number, size = 7.6, colore = INCHIOSTRO) {
+export function scrivi(pg: PDFPage, font: PDFFont, testo: string, x: number, top: number, largMax: number, size = 7.6, colore = INCHIOSTRO) {
   const t = String(testo || '').replace(/\s+/g, ' ').trim()
   if (!t) return
   let s = size
@@ -85,7 +85,7 @@ function scriviDestra(pg: PDFPage, font: PDFFont, testo: string, xFine: number, 
   pg.drawText(testo, { x: xFine - w, y: Y(top), size, font, color: INCHIOSTRO })
 }
 
-function sigilloCreditore(pg: PDFPage, f: { n: PDFFont; b: PDFFont; timbro?: PDFImage | null }, x0: number, top: number, firma: { nome: string; data: string }) {
+export function sigilloCreditore(pg: PDFPage, f: { n: PDFFont; b: PDFFont; timbro?: PDFImage | null }, x0: number, top: number, firma: { nome: string; data: string }, ruolo = 'Per il Creditore') {
   // 11/12/2026 (direzione): timbro DR7 (logo, sede, P.IVA) accanto alla firma del creditore.
   const conTimbro = !!f.timbro
   let x = x0
@@ -102,7 +102,7 @@ function sigilloCreditore(pg: PDFPage, f: { n: PDFFont; b: PDFFont; timbro?: PDF
   }
   pg.drawText('DR7 S.p.A.', { x: tx, y: Y(top + 8), size: 5.6, font: f.b, color: ORO })
   pg.drawText(firma.nome, { x: tx, y: Y(top + 16), size: 6.2, font: f.b, color: INCHIOSTRO })
-  pg.drawText(`Per il Creditore · ${firma.data}`, { x: tx, y: Y(top + 23.5), size: 4.6, font: f.n, color: GRIGIO })
+  pg.drawText(`${ruolo} · ${firma.data}`, { x: tx, y: Y(top + 23.5), size: 4.6, font: f.n, color: GRIGIO })
 }
 
 /** Le quattro colonne del piano: x della colonna "N." */
