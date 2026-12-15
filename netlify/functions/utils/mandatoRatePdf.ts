@@ -111,8 +111,8 @@ const RATE_PER_PAGINA = 124
 const RIGHE_PER_COLONNA = 31
 const PASSO_RIGA = 14.1
 
-export async function creaMandatoRatePdf(d: DatiMandatoPdf): Promise<{ bytes: Uint8Array; posizioniFirma: PosizioneFirmaPdf[]; pagine: number }> {
-  const doc = await PDFDocument.load(caricaAsset('modello-sdd01-rev4.pdf'))
+export async function creaMandatoRatePdf(d: DatiMandatoPdf, modello?: Uint8Array): Promise<{ bytes: Uint8Array; posizioniFirma: PosizioneFirmaPdf[]; pagine: number }> {
+  const doc = await PDFDocument.load(modello || caricaAsset('modello-sdd01-rev4.pdf'))
   doc.registerFontkit(fontkit)
   const n = await doc.embedFont(caricaAsset('Inter-Regular.ttf'), { subset: true })
   const b = await doc.embedFont(caricaAsset('Inter-SemiBold.ttf'), { subset: true })

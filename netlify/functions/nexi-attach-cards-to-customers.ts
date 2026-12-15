@@ -112,6 +112,7 @@ const handler: Handler = async (event) => {
             .range(from, to))
 
         const attached = new Set<string>()          // contractId gia' su una scheda
+        const schedeDellaCarta = new Map<string, Set<string>>() // contractId -> id schede che ce l'hanno
         const byId = new Map<string, Row>()
         const byUserId = new Map<string, Row>()
         const byEmail = new Map<string, Row>()
@@ -121,7 +122,10 @@ const handler: Handler = async (event) => {
         const workingMeta = new Map<string, Row>()
 
         for (const c of customers) {
-            for (const card of listCards(c.metadata)) for (const cid of [card.contractId, ...(card.altContractIds || [])]) attached.add(cid)
+            for (const card of listCards(c.metadata)) for (const cid of [card.contractId, ...(card.altContractIds || [])]) {
+                attached.add(cid)
+                schedeDellaCarta.set(cid, (schedeDellaCarta.get(cid) || new Set()).add(String(c.id)))
+            }
             if (c.id) byId.set(String(c.id), c)
             if (c.user_id) byUserId.set(String(c.user_id), c)
             const em = normEmail(c.email)
@@ -151,8 +155,14 @@ const handler: Handler = async (event) => {
             if (!newestTxByContract.has(cid)) newestTxByContract.set(cid, tx)
         }
 
+        // 15/12/2026: fino a oggi la callback agganciava anche per telefono e la
+        // carta poteva finire sulla scheda di un altro con lo stesso numero. Le
+        // carte recenti gia' agganciate si ricontrollano con l'id cliente della
+        // prenotazione: se la scheda giusta non ce l'ha, si aggiunge (l'altra
+        // scheda non si tocca: la si segnala e decide lo staff).
+        const recente = Date.now() - 120 * 86_400_000
         const orphanTxs = [...newestTxByContract.entries()]
-            .filter(([cid]) => !attached.has(cid))
+            .filter(([cid, tx]) => !attached.has(cid) || (tx.booking_id && Date.parse(String(tx.created_at)) > recente))
             .map(([, tx]) => tx)
 
         // ── 3. Prenotazioni collegate agli orfani (nome/email/scheda) ───────
@@ -194,6 +204,13 @@ const handler: Handler = async (event) => {
             let target: Row | null = (custIdFromBooking && (byId.get(custIdFromBooking) || byUserId.get(custIdFromBooking))) || null
             let how = target ? 'id prenotazione' : ''
 
+            // Carta gia' su una scheda: si aggiunge solo se la prenotazione dice
+            // con certezza che il cliente e' un altro.
+            if (attached.has(cid)) {
+                if (!target || schedeDellaCarta.get(cid)?.has(String(target.id))) continue
+                how = "id prenotazione, era su un'altra scheda"
+            }
+
             // 2) email (case-insensitive): l'unico altro campo univoco.
             if (!target && email && byEmail.has(email)) {
                 target = byEmail.get(email)!
@@ -205,6 +222,7 @@ const handler: Handler = async (event) => {
                 nexi_contract_id: cid,
                 nexi_contract_updated: new Date().toISOString(),
                 ...cardFields,
+                ...(txMeta.tokenization_requested === false ? { nexi_card_non_addebitabile: true } : {}),
             }
             const pan = String(cardFields.nexi_card_masked_pan || '')
 
@@ -298,8 +316,8 @@ const handler: Handler = async (event) => {
                 ok: true,
                 mode: dryRun ? 'dry_run' : 'apply',
                 carte_transazioni: newestTxByContract.size,
-                gia_in_scheda: newestTxByContract.size - orphanTxs.length,
-                da_collegare: orphanTxs.length,
+                gia_in_scheda: newestTxByContract.size - results.length,
+                da_collegare: results.length,
                 collegate: dryRun ? 0 : linked,
                 schede_create: dryRun ? 0 : created,
                 da_creare: dryRun ? created : 0,

@@ -12,6 +12,7 @@ import { usePaymentMethods } from '../../../hooks/usePaymentMethods'
 import LimitationOverrideModal from '../../../components/LimitationOverrideModal'
 import { useAutorizzazioneWallet } from '../../../hooks/useAutorizzazioneWallet'
 import ClientStatusBadge from '../../../components/ClientStatusBadge'
+import { idClienteEmtn } from '../../../components/EmtnScoreBadge'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { useLimitationOverride } from '../../../hooks/useLimitationOverride'
 import toast from 'react-hot-toast'
@@ -5973,6 +5974,7 @@ export default function CarWashBookingsTab({ initialData, onDataConsumed }: CarW
                               <span>{booking.customer_name || booking.booking_details?.customer?.fullName || 'N/A'}</span>
                               <ClientStatusBadge
                                 customerId={booking.customer_id}
+                                clienteId={idClienteEmtn(booking)}
                                 userId={booking.user_id}
                                 email={booking.customer_email || booking.booking_details?.customer?.email}
                               />
@@ -6143,6 +6145,7 @@ export default function CarWashBookingsTab({ initialData, onDataConsumed }: CarW
                           {!isRientro && (
                             <ClientStatusBadge
                               customerId={booking.customer_id}
+                              clienteId={idClienteEmtn(booking)}
                               userId={booking.user_id}
                               email={booking.customer_email || booking.booking_details?.customer?.email}
                             />

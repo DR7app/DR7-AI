@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { supabase } from '../../../supabaseClient'
 import { ScheletroTesto } from '../../../components/Scheletro'
+import ModelloContratto from './ModelloContratto'
+import { MODELLI_RATE, erroreModelloRate } from '../../../utils/modelliContratto'
 import { CONFIG_RATE_DEFAULT, RATE_CONFIG_KEY, normalizzaConfigRate, type ConfigRate } from '../../../utils/pianoRate'
 
 /**
@@ -137,6 +139,20 @@ export default function PagamentoRateSection({ readOnly = false }: { readOnly?: 
           </button>
         </div>
       )}
+
+      {/* 15/12/2026 (direzione): i due contratti delle rate si cambiano da qui. */}
+      <div className="border-t border-theme-border pt-5 space-y-3">
+        <div>
+          <h4 className="text-sm font-bold text-theme-text-primary">Contratti delle rate</h4>
+          <p className="text-sm text-theme-text-muted mt-1">
+            Per cambiare il testo apri il modello, modificalo lasciando i campi e l'impaginazione dove sono, e ricaricalo.
+          </p>
+        </div>
+        <ModelloContratto titolo="Vendita del veicolo" nota="Anticipo, rate e riscatto finale."
+          file={MODELLI_RATE.vendita.file} base="vendita" controlla={d => erroreModelloRate('vendita', d)} readOnly={readOnly} />
+        <ModelloContratto titolo="Autorizzazione all'addebito automatico" nota="Contratto della carta tokenizzata, con il piano delle rate."
+          file={MODELLI_RATE.autorizzazione.file} base="autorizzazione" controlla={d => erroreModelloRate('autorizzazione', d)} readOnly={readOnly} />
+      </div>
     </div>
   )
 }

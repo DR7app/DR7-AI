@@ -5080,7 +5080,7 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
                             <p className="text-[12px] font-semibold text-theme-text-primary truncate">{sel.customer_name || '—'}</p>
                             {sel.customer_phone && <p className="text-[10px] font-mono text-theme-text-muted truncate">{sel.customer_phone}</p>}
                           </div>
-                          <ClientStatusBadge phone={sel.customer_phone} />
+                          <ClientStatusBadge phone={sel.customer_phone} clienteId={sel.customer_id} />
                         </div>
                       )}
 
@@ -5431,7 +5431,7 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
                                 <div className="min-w-0">
                                   <div className="text-[12px] font-semibold text-theme-text-primary truncate flex items-center gap-1.5">
                                     {p.customer_name || '—'}
-                                    <ClientStatusBadge phone={p.customer_phone} />
+                                    <ClientStatusBadge phone={p.customer_phone} clienteId={p.customer_id} />
                                   </div>
                                   {p.customer_phone && <div className="text-[10px] font-mono text-theme-text-muted truncate">{p.customer_phone}</div>}
                                 </div>
@@ -5612,7 +5612,7 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
                       {p.customer_name && (
                         <div className="text-[12px] text-theme-text-muted truncate flex items-center gap-1.5 flex-wrap">
                           <span className="truncate">{p.customer_name}{p.customer_phone ? ` · ${p.customer_phone}` : ''}</span>
-                          <ClientStatusBadge phone={p.customer_phone} />
+                          <ClientStatusBadge phone={p.customer_phone} clienteId={p.customer_id} />
                         </div>
                       )}
                       {!p.customer_name && p.customer_phone && <div className="text-[12px] text-theme-text-muted">{p.customer_phone}</div>}

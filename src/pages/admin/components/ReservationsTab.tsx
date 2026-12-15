@@ -25,6 +25,8 @@ import { erroreIban } from '../../../utils/ibanRate'
 import { soloRca } from '../../../utils/clausolaKasko'
 import { intestatarioEIlCliente, postoGarante, proprietarioNelGarante, senzaGarante, type DatiLibretto } from '../../../utils/libretto'
 import CaricaLibretto from './CaricaLibretto'
+import TelefonoGaranteModal from './TelefonoGaranteModal'
+import { garantiSenzaTelefono, type GaranteSenzaTelefono } from '../../../utils/garantiTelefono'
 import Paginazione from './Paginazione'
 import { isNexiPayByLink, isCreditWallet, isContanti, isARate, metodoConRate, METODO_A_RATE } from '../../../utils/paymentMethodMatchers'
 import { percentualeContanti, totaleConContanti } from '../../../utils/maggiorazioneContanti'
@@ -114,7 +116,7 @@ import { numeroLeggibile } from '../../../utils/prefissiPaesi'
 import MissingFieldsModal from '../../../components/MissingFieldsModal'
 import { useAutorizzazioneWallet, type AutorizzazioneWallet } from '../../../hooks/useAutorizzazioneWallet'
 import ClientStatusBadge from '../../../components/ClientStatusBadge'
-import EmtnScoreBadge, { idClienteEmtn } from '../../../components/EmtnScoreBadge'
+import { idClienteEmtn } from '../../../components/EmtnScoreBadge'
 import PenaltyModal from './PenaltyModal'
 import DanniModal from './DanniModal'
 import GestisciMenu, { type GestisciSection } from './GestisciMenu'
@@ -2465,6 +2467,15 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
       fetchGaranteData()
     }
   }, [formData.garante_customer_id, newGaranteMode])
+
+  // Telefono del garante mancante al Salva: popup, poi il salvataggio riparte.
+  const [garantiDaChiamare, setGarantiDaChiamare] = useState<GaranteSenzaTelefono[] | null>(null)
+  const [riprendiSalva, setRiprendiSalva] = useState(false)
+  useEffect(() => {
+    if (!riprendiSalva || garantiSenzaTelefono(formData).length > 0) return
+    setRiprendiSalva(false)
+    bookingFormRef.current?.requestSubmit()
+  }, [riprendiSalva, formData])
 
   // 15/12/2026 (direzione): il proprietario del veicolo in cauzione, se non e'
   // il cliente, e' anche un "Garante / Fideiussore Solidale" (la sola parte
@@ -9637,6 +9648,8 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
     const problemaIban = bozzaRateRef.current?.iban ? erroreIban(bozzaRateRef.current.iban) : null
     if (problemaIban) { toast.error(`Pagamento a rate: ${problemaIban}`); return }
     if (bozzaRateRef.current?.problema) { toast.error(`Pagamento a rate: ${bozzaRateRef.current.problema}`, { duration: 8000 }); return }
+    const senzaTelefono = sezioneForm('garante') ? garantiSenzaTelefono(formData) : []
+    if (senzaTelefono.length > 0) { setGarantiDaChiamare(senzaTelefono); return }
     // "A rate" senza un piano = nessuno incassa: meglio dirlo prima di salvare.
     const metodoAllApertura = editFormSnapshotRef.current?.payment_method as string | undefined
     if (isARate(formData.payment_method) && !bozzaRateRef.current && !(editingId && (pianiRateAttivi[editingId] || isARate(metodoAllApertura)))) {
@@ -11090,6 +11103,17 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                             ].filter(Boolean).map((riga, i) => <div key={i}>{riga}</div>)}
                           </div>
                         )}
+                        {val('nome_cognome') && (
+                          <Input label="Telefono *" type="tel"
+                            value={val('telefono')}
+                            onChange={(e) => setFormData(prev => ({
+                              ...prev,
+                              [fk('telefono')]: e.target.value,
+                              // Stessa persona del proprietario del veicolo: un numero solo.
+                              ...(garanteVeicolo?.n === n ? { garante_phone: e.target.value } : {}),
+                            }))}
+                            placeholder="+39 333 1234567" />
+                        )}
                       </div>
                     </div>
                   )
@@ -12429,7 +12453,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                             <Input label="Data di Nascita" type="date" value={formData.garante_birth_date} onChange={(e) => setFormData(prev => ({ ...prev, garante_birth_date: e.target.value }))} />
                             <Input label="Luogo di Nascita" value={formData.garante_birth_place} onChange={(e) => setFormData(prev => ({ ...prev, garante_birth_place: e.target.value }))} />
                             <Input label="Provincia di Nascita" value={formData.garante_birth_provincia} onChange={(e) => setFormData(prev => ({ ...prev, garante_birth_provincia: e.target.value.toUpperCase() }))} maxLength={2} />
-                            <Input label="Telefono" type="tel" value={formData.garante_phone} onChange={(e) => setFormData(prev => ({ ...prev, garante_phone: e.target.value }))} />
+                            <Input label="Telefono *" type="tel" value={formData.garante_phone} onChange={(e) => setFormData(prev => ({ ...prev, garante_phone: e.target.value }))} />
                             <Input label="Email" type="email" value={formData.garante_email} onChange={(e) => setFormData(prev => ({ ...prev, garante_email: e.target.value }))} />
                           </div>
                         ) : (
@@ -13235,12 +13259,9 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                         <span>{booking.booking_details?.customer?.fullName || booking.customer_name || 'N/A'}</span>
                         <ClientStatusBadge
                           userId={booking.user_id}
+                          clienteId={isCourtesy ? null : idClienteEmtn(booking)}
                           email={booking.customer_email || booking.booking_details?.customer?.email}
                         />
-                        {/* 07/11/2026 (direzione): EMTN Score del cliente, per id. */}
-                        {serviceType === 'rental' && !isCarWash && !isCourtesy && (
-                          <EmtnScoreBadge clienteId={idClienteEmtn(booking)} />
-                        )}
                       </div>
                       <div className="text-sm text-theme-text-muted"><NumeroTelefono valore={booking.customer_phone || booking.booking_details?.customer?.phone} vuoto="-" /></div>
                       {viewMode === 'uscite' && autistiDiUscita(booking).length > 0 && (
@@ -13474,12 +13495,9 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                           <span className="inline-flex items-center gap-1">
                             <ClientStatusBadge
                               userId={booking.user_id}
+                              clienteId={isCourtesy ? null : idClienteEmtn(booking)}
                               email={booking.customer_email || booking.booking_details?.customer?.email}
                             />
-                            {/* 07/11/2026 (direzione): EMTN Score del cliente, per id. */}
-                            {serviceType === 'rental' && booking.service_type !== 'car_wash' && !isCourtesy && (
-                              <EmtnScoreBadge clienteId={idClienteEmtn(booking)} />
-                            )}
                           </span>
                         </td>
                         <td className="px-2 py-2 text-sm text-theme-text-primary whitespace-nowrap">
@@ -14292,6 +14310,17 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
         })()}
 
         {/* Missing Fields Modal - Shows only the missing fields */}
+        {garantiDaChiamare && (
+          <TelefonoGaranteModal
+            garanti={garantiDaChiamare}
+            onAnnulla={() => setGarantiDaChiamare(null)}
+            onConferma={campi => {
+              setGarantiDaChiamare(null)
+              setFormData(prev => ({ ...prev, ...campi }))
+              setRiprendiSalva(true)
+            }}
+          />
+        )}
         {showMissingDataModal && tempCustomerData && (tempCustomerData.id || currentValidationBooking?.user_id) && (
           <MissingFieldsModal
             isOpen={showMissingDataModal}

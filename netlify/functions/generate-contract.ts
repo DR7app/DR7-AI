@@ -1297,7 +1297,7 @@ export const handler: Handler = async (event) => {
             return {
                 statusCode: 400,
                 body: JSON.stringify({
-                    error: `Modello di contratto mancante per questo business. Carica "${atteso}" dalla tab Contratti prima di generare il contratto. Nessun fallback sul contratto auto.`
+                    error: `Modello di contratto mancante per questo business. Carica "${atteso}" da Centralina Pro > Contratto & Modifiche prima di generare il contratto. Nessun fallback sul contratto auto.`
                 })
             }
         }

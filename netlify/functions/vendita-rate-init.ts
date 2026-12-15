@@ -4,6 +4,7 @@ import crypto from 'crypto'
 import { corsHeaders } from './cors-headers'
 import { requireAuth } from './require-auth'
 import { creaVenditaRatePdf } from './utils/venditaRatePdf'
+import { leggiModelloRate } from './utils/modelloRate'
 import { percorsoStorage } from '../../src/utils/percorsoStorage'
 import { serieRate, type VenditaSalvata } from '../../src/utils/venditaRate'
 
@@ -109,7 +110,7 @@ export const handler: Handler = async (event) => {
       garanti: garanti.map(g => g.nome),
       luogoData: `Cagliari, ${oggi}`,
       firmaSocieta: { nome: 'Ilenia Campagnola', data: oggi },
-    })
+    }, (await leggiModelloRate(supabase, 'vendita')).bytes)
 
     const percorso = percorsoStorage(`vendite-rate/${contr[0].contract_number}_${crypto.randomUUID()}.pdf`)
     const { error: eUp } = await supabase.storage.from('contracts').upload(percorso, bytes, { contentType: 'application/pdf', upsert: false })

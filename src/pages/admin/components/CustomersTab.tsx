@@ -2524,12 +2524,6 @@ export default function CustomersTab() {
                   <div className="text-sm font-semibold text-theme-text-primary truncate flex items-center gap-1.5">
                     <span className="truncate">{customer.full_name}</span>
                     <ClientStatusBadge tier={customer.status ?? undefined} customerId={customer.id} userId={customer.user_id} email={customer.email} />
-                    {customer.metadata?.nexi_contract_id && (
-                      <span title={`Carta salvata: ${customer.metadata.nexi_card_masked_pan || 'on file'} — candidato per noleggio senza cauzione`}
-                        className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/20 text-emerald-500 dark:text-emerald-400 flex-shrink-0">
-                        CARTA
-                      </span>
-                    )}
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                     {customer.tipo_cliente && (

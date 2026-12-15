@@ -287,6 +287,10 @@
 [functions."mandato-rate-init"]
   included_files = ["netlify/functions/assets/mandato-rate/*"]
 
+# Modello in uso dei contratti delle rate, aperto da Centralina Pro.
+[functions."modello-rate"]
+  included_files = ["netlify/functions/assets/vendita-rate/*", "netlify/functions/assets/mandato-rate/*"]
+
 # Contratto di vendita delle prenotazioni a rate (modello direzione 15/12/2026).
 [functions."vendita-rate-init"]
   included_files = ["netlify/functions/assets/vendita-rate/*", "netlify/functions/assets/mandato-rate/*"]

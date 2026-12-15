@@ -12,6 +12,7 @@ import { buildBookingContext } from '../../../utils/adminLogHelpers'
 import { logger } from '../../../utils/logger'
 import { authFetch } from '../../../utils/authFetch'
 import ClientStatusBadge from '../../../components/ClientStatusBadge'
+import { idClienteEmtn } from '../../../components/EmtnScoreBadge'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { usePaymentMethods } from '../../../hooks/usePaymentMethods'
 import { useAutorizzazioneWallet, perBookingDetails } from '../../../hooks/useAutorizzazioneWallet'
@@ -4119,7 +4120,7 @@ export default function UnpaidBookingsTab() {
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-bold text-theme-text-primary truncate flex items-center gap-1.5">
                     <span className="truncate">{group.customerName}</span>
-                    <ClientStatusBadge email={group.customerEmail} />
+                    <ClientStatusBadge email={group.customerEmail} clienteId={idClienteEmtn(group.noleggioBookings[0] || group.primeWashBookings[0])} />
                   </div>
                   <div className="flex gap-2 mt-0.5">
                     {hasNoleggio && <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-300">Noleggio</span>}
@@ -4321,7 +4322,7 @@ export default function UnpaidBookingsTab() {
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-bold text-theme-text-primary flex items-center gap-1.5">
                       <span className="truncate">{group.customerName}</span>
-                      <ClientStatusBadge email={group.customerEmail} />
+                      <ClientStatusBadge email={group.customerEmail} clienteId={idClienteEmtn(group.noleggioBookings[0] || group.primeWashBookings[0])} />
                     </div>
                     {group.customerEmail && <div className="text-[11px] text-theme-text-muted truncate max-w-[200px]">{group.customerEmail}</div>}
                     {group.customerPhone && <div className="text-[10px] text-theme-text-muted truncate font-mono">{group.customerPhone}</div>}

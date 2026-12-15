@@ -32,8 +32,8 @@ const H = 841.89
 const pos = (pagina: number, x: number, top: number, scala: number): PosizioneFirmaPdf =>
   ({ pagina, x: +(x / W).toFixed(4), y: +(top / H).toFixed(4), scala })
 
-export async function creaVenditaRatePdf(d: DatiVenditaPdf): Promise<{ bytes: Uint8Array; firmaCliente: PosizioneFirmaPdf[]; firmeGaranti: PosizioneFirmaPdf[][] }> {
-  const doc = await PDFDocument.load(caricaAsset('modello-vendita.pdf', 'vendita-rate'))
+export async function creaVenditaRatePdf(d: DatiVenditaPdf, modello?: Uint8Array): Promise<{ bytes: Uint8Array; firmaCliente: PosizioneFirmaPdf[]; firmeGaranti: PosizioneFirmaPdf[][] }> {
+  const doc = await PDFDocument.load(modello || caricaAsset('modello-vendita.pdf', 'vendita-rate'))
   doc.registerFontkit(fontkit)
   const n = await doc.embedFont(caricaAsset('Inter-Regular.ttf'), { subset: true })
   const b = await doc.embedFont(caricaAsset('Inter-SemiBold.ttf'), { subset: true })

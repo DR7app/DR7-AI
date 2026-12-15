@@ -9,13 +9,13 @@ import { osservaPunteggioEmtn, type PunteggioEmtn } from '../utils/emtnPunteggiC
  * Nessun punteggio (cliente senza codice fiscale, nessun id) = nessun badge.
  */
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const UUID_CLIENTE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function idClienteEmtn(booking: any): string | null {
   const bd = booking?.booking_details || {}
   const candidati = [bd.customer_id, bd.customer?.customerId, bd.customer?.id, booking?.user_id]
-  return (candidati.find(v => typeof v === 'string' && UUID.test(v)) as string | undefined) || null
+  return (candidati.find(v => typeof v === 'string' && UUID_CLIENTE.test(v)) as string | undefined) || null
 }
 
 const COLORE: Record<PunteggioEmtn['band'], string> = {

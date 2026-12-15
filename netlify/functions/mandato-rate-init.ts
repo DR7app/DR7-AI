@@ -4,6 +4,7 @@ import crypto from 'crypto'
 import { corsHeaders } from './cors-headers'
 import { requireAuth } from './require-auth'
 import { creaMandatoRatePdf, type DatiMandatoPdf } from './utils/mandatoRatePdf'
+import { leggiModelloRate } from './utils/modelloRate'
 import { percorsoStorage } from '../../src/utils/percorsoStorage'
 import { formatIbanGroups } from '../../src/utils/ibanValidation'
 import { GIORNI_SETTIMANA, type Frequenza } from '../../src/utils/pianoRate'
@@ -152,7 +153,7 @@ export const handler: Handler = async (event) => {
       rate: rate.map((r: any) => ({ numero: r.numero, data: dataIt(r.scadenza), importo: importo(r.importo_cents) })),
       firmaCreditore: { nome: 'Ilenia Campagnola', data: oggi },
     }
-    const { bytes, posizioniFirma } = await creaMandatoRatePdf(dati)
+    const { bytes, posizioniFirma } = await creaMandatoRatePdf(dati, (await leggiModelloRate(supabase, 'autorizzazione')).bytes)
 
     const percorso = percorsoStorage(`mandati-rate/${piano.riferimento_mandato}_${Date.now()}${piano.iban ? `_${crypto.randomUUID()}` : ''}.pdf`)
     const { error: eUp } = await supabase.storage.from('contracts').upload(percorso, bytes, { contentType: 'application/pdf', upsert: false })

@@ -10,6 +10,7 @@ import { authFetch } from '../../../utils/authFetch'
 import { useLimitationOverride } from '../../../hooks/useLimitationOverride'
 import LimitationOverrideModal from '../../../components/LimitationOverrideModal'
 import ClientStatusBadge from '../../../components/ClientStatusBadge'
+import { idClienteEmtn } from '../../../components/EmtnScoreBadge'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import NumeroTelefono from '../../../components/NumeroTelefono'
 import BarraRicerca from '../../../components/admin/BarraRicerca'
@@ -382,6 +383,7 @@ export default function MechanicalBookingTab() {
                 <td className="px-4 py-3 text-sm">
                   <ClientStatusBadge
                     customerId={booking.customer_id}
+                    clienteId={idClienteEmtn(booking)}
                     email={booking.customer_email || booking.booking_details?.customer?.email}
                   />
                 </td>

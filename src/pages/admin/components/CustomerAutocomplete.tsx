@@ -213,7 +213,9 @@ export default function CustomerAutocomplete({
                         >
                             <div className="flex items-center gap-2 flex-wrap">
                                 <span className="font-semibold text-theme-text-primary">{customer.full_name}</span>
+                                {/* Nell'elenco solo lo stato: EMTN e carta si vedono sul cliente scelto. */}
                                 <ClientStatusBadge
+                                    clienteId={null}
                                     customerId={customer.id}
                                     userId={customer.user_id}
                                     email={customer.email}

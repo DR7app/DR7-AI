@@ -27,6 +27,8 @@ import AllarmiApertiPanel from '../../../components/admin/AllarmiApertiPanel'
 import { useVehicleAlarm } from '../../../contexts/VehicleAlarmContext'
 import CargosVeicoliSection from './CargosVeicoliSection'
 import PagamentoRateSection from './PagamentoRateSection'
+import ModelloContratto from './ModelloContratto'
+import { erroreModelloNoleggio, fileContrattoNoleggio } from '../../../utils/modelliContratto'
 import TerritorioSection from './TerritorioSection'
 import NumeroNoCauzioneSection from './NumeroNoCauzioneSection'
 import NumeriScadenzeVeicoliSection from './NumeriScadenzeVeicoliSection'
@@ -1746,7 +1748,9 @@ export type { ContrattoAzione } from '../../../utils/contrattoModifiche'
 // firma o COSA ha accettato in termini di responsabilita' (veicolo, guidatore,
 // garanti, copertura assicurativa); si RICONDUCE quando cambiano importi,
 // date o condizioni gia' coperte dalla clausola di riconduzione.
-function ContrattoModificheSection({ regole, setRegole, locatore, setLocatore, firma, setFirma, invioContratto, setInvioContratto }: {
+function ContrattoModificheSection({ regole, setRegole, locatore, setLocatore, firma, setFirma, invioContratto, setInvioContratto, businessId, readOnly }: {
+  businessId: BusinessId
+  readOnly: boolean
   regole: Record<string, ContrattoAzione>
   setRegole: (r: Record<string, ContrattoAzione>) => void
   locatore: Required<LocatoreConfig>
@@ -1816,6 +1820,20 @@ function ContrattoModificheSection({ regole, setRegole, locatore, setLocatore, f
   )
   return (
     <div className="space-y-4">
+      {/* 15/12/2026 (direzione): il modello del contratto si carica qui, non
+          piu' dalla tab Contratti. Il Lavaggio non ha un contratto suo. */}
+      {businessId !== 'lavaggio' && (
+        <div className="rounded-xl border border-theme-border bg-theme-bg-primary p-4 space-y-3">
+          <div>
+            <h3 className="text-lg font-semibold text-theme-text-primary">Contratto di noleggio</h3>
+            <p className="text-sm text-theme-text-muted mt-1">
+              Il modello PDF di tutti i contratti di {BUSINESSES.find(b => b.id === businessId)?.label || 'questo business'}. La nuova versione vale subito, senza Salva.
+            </p>
+          </div>
+          <ModelloContratto titolo="Modello del contratto" nota="PDF con i campi da compilare."
+            file={fileContrattoNoleggio(businessId)} controlla={erroreModelloNoleggio} readOnly={readOnly} />
+        </div>
+      )}
       {/* ── Firma del contratto ────────────────────────────────────────
           Come firma il cliente sulla pagina DR7 Trust che riceve via link:
           con il codice OTP o con il solo pulsante. DR7 Trust rilegge questa
@@ -2641,6 +2659,8 @@ export default function CentralinaProTab() {
             {section === 'p3' && <KmSforoSection km={km} setKm={setKm} />}
             {section === 'contratto-modifica' && (
               <ContrattoModificheSection
+                businessId={businessId}
+                readOnly={isCauzioniViewOnly}
                 regole={contrattoRegole}
                 setRegole={setContrattoRegole}
                 locatore={locatore}

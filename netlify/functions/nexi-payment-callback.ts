@@ -1,5 +1,5 @@
 import { getCorsOrigin } from './cors-headers'
-import { Handler } from '@netlify/functions';
+import { Handler, HandlerContext, HandlerEvent, HandlerResponse } from '@netlify/functions';
 import { scopoPagamento } from './utils/scopoPagamento';
 import { registraRataPagata, collegaCartaAlleRate, applicaCartaAlPiano, avvisaCartaAggiornata } from './utils/rate';
 import { createClient } from '@supabase/supabase-js';
@@ -10,6 +10,7 @@ import { getClubCashbackPct } from './utils/dr7ClubCashback';
 import { fetchNexiCardInfo } from './utils/nexiCardInfo';
 import { lookupBin as lookupBinShared } from './utils/binLookup';
 import { applyTokenizedCardUpdate } from './utils/nexiCards';
+import { idsCliente, salvaCartaSuScheda } from './utils/cartaSuScheda';
 import { getAdminNotificationPhone } from './utils/notificationPhone';
 import { inviaRichiestaIbanCauzione } from './utils/richiestaIbanCauzione';
 import { funzioneFerma } from './utils/systemControl';
@@ -268,7 +269,54 @@ async function leggiCartaNexi(operationId: string, orderId: string, paymentCircu
     };
 }
 
-const handler: Handler = async (event) => {
+/** Salva la carta del pagamento su transazione, scheda cliente e rate senza carta. Non lancia mai. */
+async function salvaCartaDelPagamento(transaction: any, contractId: string, operationId: string, paymentCircuit: string, scopo: string): Promise<void> {
+    try {
+        const tokenizzata = transaction.metadata?.tokenization_requested !== false;
+        const { data: booking } = transaction.booking_id
+            ? await supabase.from('bookings').select('user_id, customer_email, booking_details').eq('id', transaction.booking_id).maybeSingle()
+            : { data: null };
+        const ids = idsCliente(booking, transaction.metadata);
+        if (ids.length === 0 && transaction.metadata?.cauzione_id) {
+            const { data: cauz } = await supabase.from('cauzioni').select('cliente_id').eq('id', transaction.metadata.cauzione_id).maybeSingle();
+            if (cauz?.cliente_id) ids.push(cauz.cliente_id);
+        }
+        const carta = await leggiCartaNexi(operationId, transaction.order_id, paymentCircuit);
+        if (Object.keys(carta).length > 0) {
+            Object.assign(transaction.metadata, carta);
+            await supabase.from('nexi_transactions').update({
+                metadata: transaction.metadata, updated_at: new Date().toISOString(),
+            }).eq('id', transaction.id);
+        }
+        const scheda = await salvaCartaSuScheda(supabase, ids,
+            booking?.customer_email || booking?.booking_details?.customer?.email || transaction.customer_email, {
+                nexi_contract_id: contractId, nexi_contract_updated: new Date().toISOString(), ...carta,
+                // 09/10/2026: link senza tokenizzazione = nessun token su Nexi:
+                // la carta si vede ma non e' addebitabile.
+                ...(tokenizzata ? {} : { nexi_card_non_addebitabile: true }),
+            });
+        if (scheda) console.log(`[nexi-payment-callback] Carta ${contractId} salvata sulla scheda ${scheda} (${scopo})`);
+        else console.warn(`[nexi-payment-callback] Carta ${contractId}: nessuna scheda cliente trovata (ids=${ids.join(',') || '-'})`);
+        // 11/12/2026: prenotazione a rate senza carta = questa diventa la carta delle rate.
+        if (tokenizzata && transaction.booking_id && (scopo === 'booking' || scopo === 'booking_topup')) {
+            await collegaCartaAlleRate(supabase, transaction.booking_id, contractId,
+                [carta.nexi_card_masked_pan, carta.nexi_card_circuit].filter(Boolean).join(' · ') || undefined);
+        }
+    } catch (e) {
+        console.error('[nexi-payment-callback] Carta non salvata sulla scheda (non bloccante):', e);
+    }
+}
+
+const handler: Handler = async (event, context) => {
+    const inCorso: Promise<void>[] = [];
+    try {
+        return await gestisci(event, context, inCorso);
+    } finally {
+        await Promise.all(inCorso);
+    }
+};
+
+const gestisci = async (event: HandlerEvent, _context: HandlerContext, inCorso: Promise<void>[]): Promise<HandlerResponse> => {
     const headers = {
         'Access-Control-Allow-Origin': getCorsOrigin(event.headers.origin),
         'Access-Control-Allow-Headers': 'Content-Type',
@@ -448,11 +496,9 @@ const handler: Handler = async (event) => {
         console.log(`[nexi-payment-callback] Payment purpose: ${paymentPurpose}, isDanniPenali: ${isDanniPenali}, isExtension: ${isExtension}, isTopup: ${isTopup}`);
 
         // Update transaction status (preserve original metadata)
-        await supabase.from('nexi_transactions').update({
-            status: isSuccess ? 'completed' : 'failed',
-            transaction_id: transactionId || operationId || null,
-            contract_id: contractId || transaction.contract_id,
-            metadata: {
+        // I rami qui sotto riscrivono i metadata partendo da transaction.metadata:
+        // si aggiorna anche la copia, altrimenti cancellavano questi campi.
+        transaction.metadata = {
                 ...(transaction.metadata || {}),
                 callback_result: result,
                 result_code: resultCode,
@@ -468,9 +514,24 @@ const handler: Handler = async (event) => {
                     seconds_late: esitoTardivo.secondiRitardo,
                     expired_at: expiresAtStr,
                 } : {}),
-            },
+        };
+        await supabase.from('nexi_transactions').update({
+            status: isSuccess ? 'completed' : 'failed',
+            transaction_id: transactionId || operationId || null,
+            contract_id: contractId || transaction.contract_id,
+            metadata: transaction.metadata,
             updated_at: new Date().toISOString()
         }).eq('id', transaction.id);
+
+        // ── CARTA SULLA SCHEDA CLIENTE (15/12/2026) ───────────────────────
+        // Un posto solo per tutti i pagamenti (prenotazione, integrazione,
+        // estensione, danni, cauzione): parte subito, in parallelo, e chi
+        // esce prima della fine non la perde piu' (vedi utils/cartaSuScheda).
+        // Rata, cambio carta e link cliente hanno il loro salvataggio.
+        if (isSuccess && contractId && (transaction.booking_id || paymentPurpose === 'cauzione')
+            && paymentPurpose !== 'rata' && paymentPurpose !== 'cambio_carta_rate') {
+            inCorso.push(salvaCartaDelPagamento(transaction, contractId, operationId, paymentCircuit, paymentPurpose));
+        }
 
         // ── CAUZIONE INCASSO via link (2026-07-18) ─────────────────────────
         // Il link INCASSO (pay-by-link con paymentPurpose 'cauzione') addebita
@@ -904,57 +965,6 @@ const handler: Handler = async (event) => {
                     }
                 } catch (invErr) {
                     console.error(`[nexi-payment-callback] Fattura ${paymentPurpose} error:`, invErr);
-                }
-
-                // Save contractId on customer
-                if (contractId) {
-                    // 09/10/2026: anche il saldo salva il numero della carta,
-                    // e cerca la scheda prima per id cliente (come il
-                    // pagamento principale): senza email la carta non arrivava
-                    // mai sulla scheda.
-                    const cartaTopup = await leggiCartaNexi(operationId, transaction.order_id, paymentCircuit);
-                    if (Object.keys(cartaTopup).length > 0) {
-                        await supabase.from('nexi_transactions').update({
-                            metadata: { ...(transaction.metadata || {}), ...cartaTopup },
-                            updated_at: new Date().toISOString(),
-                        }).eq('id', transaction.id);
-                    }
-                    const aggiornamentoCarta = {
-                        nexi_contract_id: contractId, nexi_contract_updated: new Date().toISOString(), ...cartaTopup,
-                        ...(transaction.metadata?.tokenization_requested === false ? { nexi_card_non_addebitabile: true } : {}),
-                    };
-                    const topupCustId = booking.booking_details?.customer?.customerId || booking.booking_details?.customer?.id || booking.booking_details?.customer_id;
-                    let salvataSuScheda = false;
-                    if (topupCustId) {
-                        const { data: custById } = await supabase.from('customers_extended').select('id, metadata').eq('id', topupCustId).maybeSingle();
-                        if (custById) {
-                            await supabase.from('customers_extended').update({
-                                metadata: applyTokenizedCardUpdate(custById.metadata, aggiornamentoCarta),
-                                updated_at: new Date().toISOString()
-                            }).eq('id', custById.id);
-                            salvataSuScheda = true;
-                        }
-                    }
-                    const custEmail = (booking.customer_email || transaction.customer_email || '').toLowerCase().trim();
-                    if (!salvataSuScheda && custEmail) {
-                        // ilike + limit(1): l'email era confrontata con eq (case
-                        // sensitive) e maybeSingle() ANDAVA IN ERRORE quando due
-                        // schede condividono la stessa email -> la carta non
-                        // veniva mai salvata sul cliente (caso Chiara Loy).
-                        const { data: byEmailRows } = await supabase
-                            .from('customers_extended')
-                            .select('id, metadata')
-                            .ilike('email', custEmail)
-                            .order('updated_at', { ascending: false })
-                            .limit(1);
-                        const custByEmail = byEmailRows?.[0];
-                        if (custByEmail) {
-                            await supabase.from('customers_extended').update({
-                                metadata: applyTokenizedCardUpdate(custByEmail.metadata, aggiornamentoCarta),
-                                updated_at: new Date().toISOString()
-                            }).eq('id', custByEmail.id);
-                        }
-                    }
                 }
 
                 // Send WhatsApp confirmation (NOT a rental confirmation)
@@ -1607,178 +1617,6 @@ const handler: Handler = async (event) => {
                 console.log(`[nexi-payment-callback] Booking ${booking.id} confirmed — €${amountEur} paid${wasExpired ? ' (recovered from expired)' : ''}`);
 
 
-                // Store contractId + card details on customer
-                {
-                    const custId = booking.booking_details?.customer?.customerId || booking.booking_details?.customer?.id || booking.booking_details?.customer_id;
-                    const custEmail = (booking.customer_email || booking.booking_details?.customer?.email || transaction.customer_email || '').toLowerCase().trim();
-
-                    // Fetch card details from Nexi. The shared fetcher retries
-                    // /operations/{id} with backoff and falls back to
-                    // /orders/{orderId}/operations — without that we lose the
-                    // masked PAN whenever Nexi's operation endpoint hasn't yet
-                    // populated paymentMethod (eventual consistency observed
-                    // on multiple pay-by-link transactions, e.g. Alessio
-                    // Manzali's MC where the row ended up with contract_id
-                    // but no PAN).
-                    let cardInfo: Record<string, any> = {}
-                    const card = await fetchNexiCardInfo(NEXI_API_KEY, {
-                        operationId,
-                        orderId: transaction.order_id,
-                    });
-                    if (card) {
-                        // BIN lookup for credit/debit/prepaid detection.
-                        // 2026-06-04: usa `card.bin` esposto da pickCardFields
-                        // (cerca anche in paymentMethod.bin, additionalData.bin,
-                        // ecc.). Fallback alle prime 6 cifre solo se il bin
-                        // esplicito manca — copre i PAN tipo `412345******1234`.
-                        // Senza, le carte mascherate `**** **** **** 1234`
-                        // restavano "Sconosciuto" in admin.
-                        let binType = '';
-                        let binBrand = '';
-                        const binForLookup = card.bin
-                            || (card.maskedPan && /^\d{6}/.test(card.maskedPan.trim()) ? card.maskedPan.trim().substring(0, 6) : '');
-                        if (binForLookup && binForLookup.length >= 4) {
-                            const binResult = await lookupBin(binForLookup);
-                            if (binResult) {
-                                binType = binResult.type; // credit, debit, prepaid
-                                binBrand = binResult.brand;
-                            }
-                        }
-                        cardInfo = {
-                            nexi_card_masked_pan: card.maskedPan,
-                            nexi_card_circuit: card.circuit || paymentCircuit || '',
-                            nexi_card_type: card.cardType || binType, // credit/debit/prepaid
-                            nexi_card_brand: binBrand || card.circuit || paymentCircuit || '',
-                            nexi_card_bin: binForLookup || '',
-                            nexi_card_updated: new Date().toISOString(),
-                        }
-                        console.log(`[nexi-payment-callback] Card info: circuit=${cardInfo.nexi_card_circuit} pan=${card.maskedPan} type=${cardInfo.nexi_card_type} bin=${binForLookup} (nexi=${card.cardType || '∅'}, binlookup=${binType || '∅'})`);
-                    } else {
-                        console.warn(`[nexi-payment-callback] No card info recoverable for op=${operationId} order=${transaction.order_id} — wallet payment or Nexi never exposed PAN`);
-                    }
-
-                    const metadataUpdate = {
-                        ...(contractId ? { nexi_contract_id: contractId } : {}),
-                        nexi_contract_updated: new Date().toISOString(),
-                        ...cardInfo,
-                        // 09/10/2026: link senza tokenizzazione = nessun token su
-                        // Nexi; la carta resta visibile ma non e' addebitabile.
-                        ...(transaction.metadata?.tokenization_requested === false ? { nexi_card_non_addebitabile: true } : {}),
-                    }
-
-                    // 11/12/2026: pagamento a rate senza carta = questa carta
-                    // (tokenizzata dal link) diventa la carta delle rate.
-                    if (contractId && transaction.metadata?.tokenization_requested !== false) {
-                        await collegaCartaAlleRate(supabase, booking.id, contractId,
-                            [cardInfo.nexi_card_masked_pan, cardInfo.nexi_card_circuit].filter(Boolean).join(' · ') || undefined)
-                            .catch((e: unknown) => console.warn('[nexi-payment-callback] carta non collegata alle rate:', e));
-                    }
-
-                    // Also stamp the card info on the nexi_transactions row
-                    // itself so the admin's tokenized-cards UI can recover the
-                    // masked PAN / circuit even when customer matching below
-                    // misses (e.g. customer not yet in customers_extended,
-                    // booking later cancelled). Best-effort — already-set
-                    // fields are merged on top.
-                    if (Object.keys(cardInfo).length > 0) {
-                        await supabase.from('nexi_transactions').update({
-                            metadata: { ...(transaction.metadata || {}), ...cardInfo },
-                            updated_at: new Date().toISOString(),
-                        }).eq('id', transaction.id)
-                    }
-
-                    // Customer matching priority: customerId → phone → email.
-                    // Phone is the primary identifier in this dataset (many
-                    // bookings save the phone reliably even when the email is
-                    // missing or has casing/whitespace mismatches between the
-                    // booking row and customers_extended).
-                    let savedOnCustomer = false;
-
-                    if (custId) {
-                        const { data: cust } = await supabase.from('customers_extended').select('id, metadata').eq('id', custId).maybeSingle();
-                        if (cust) {
-                            await supabase.from('customers_extended').update({
-                                metadata: applyTokenizedCardUpdate(cust.metadata, metadataUpdate),
-                                updated_at: new Date().toISOString()
-                            }).eq('id', cust.id);
-                            savedOnCustomer = true;
-                            console.log(`[nexi-payment-callback] Saved card info + contractId on customer ${cust.id} (by ID)`);
-                        }
-                    }
-
-                    // Fallback 1: lookup by phone — primary key in this dataset.
-                    // Two-pass: ilike against the raw last-10 digits first (cheap,
-                    // catches phones stored as "3923227870", "+393923227870",
-                    // "393923227870"). If that misses (formatted phones like
-                    // "+39 392 322 7870" or "392.322.7870"), fall back to
-                    // fetching a slice of customers_extended and JS-comparing
-                    // digit-normalized telefono fields.
-                    const custPhoneRaw = booking.customer_phone || booking.booking_details?.customer?.phone || '';
-                    const custPhoneDigits = String(custPhoneRaw).replace(/[^0-9]/g, '');
-                    if (!savedOnCustomer && custPhoneDigits.length >= 10) {
-                        const last10 = custPhoneDigits.slice(-10);
-                        let custByPhone: { id: string; metadata: Record<string, unknown> | null } | null = null;
-
-                        const ilikeRes = await supabase
-                            .from('customers_extended')
-                            .select('id, metadata, telefono')
-                            .ilike('telefono', `%${last10}%`)
-                            .limit(1)
-                            .maybeSingle();
-                        if (ilikeRes.data) {
-                            custByPhone = ilikeRes.data;
-                        } else {
-                            // JS fallback for formatted phones the ilike can't match.
-                            const { data: candidates } = await supabase
-                                .from('customers_extended')
-                                .select('id, metadata, telefono')
-                                .not('telefono', 'is', null)
-                                .order('updated_at', { ascending: false })
-                                .limit(5000);
-                            const hit = (candidates || []).find(row => {
-                                const stored = String(row.telefono || '').replace(/[^0-9]/g, '');
-                                return stored.endsWith(last10) || last10.endsWith(stored.slice(-10));
-                            });
-                            if (hit) custByPhone = { id: hit.id, metadata: hit.metadata };
-                        }
-
-                        if (custByPhone) {
-                            await supabase.from('customers_extended').update({
-                                metadata: applyTokenizedCardUpdate(custByPhone.metadata, metadataUpdate),
-                                updated_at: new Date().toISOString()
-                            }).eq('id', custByPhone.id);
-                            savedOnCustomer = true;
-                            console.log(`[nexi-payment-callback] Saved card info + contractId on customer ${custByPhone.id} (by phone: ${last10})`);
-                        }
-                    }
-
-                    // Fallback 2: lookup by email (case-insensitive)
-                    if (!savedOnCustomer && custEmail) {
-                        // limit(1) invece di maybeSingle(): con due schede sulla
-                        // stessa email maybeSingle() restituisce errore e la carta
-                        // restava solo nel tab Nexi.
-                        const { data: emailRows } = await supabase
-                            .from('customers_extended')
-                            .select('id, metadata')
-                            .ilike('email', custEmail)
-                            .order('updated_at', { ascending: false })
-                            .limit(1);
-                        const custByEmail = emailRows?.[0];
-                        if (custByEmail) {
-                            await supabase.from('customers_extended').update({
-                                metadata: applyTokenizedCardUpdate(custByEmail.metadata, metadataUpdate),
-                                updated_at: new Date().toISOString()
-                            }).eq('id', custByEmail.id);
-                            savedOnCustomer = true;
-                            console.log(`[nexi-payment-callback] Saved card info + contractId on customer ${custByEmail.id} (by email: ${custEmail})`);
-                        }
-                    }
-
-                    if (!savedOnCustomer) {
-                        console.warn(`[nexi-payment-callback] Could not find customer to save card info. custId=${custId}, email=${custEmail}, phoneDigits=${custPhoneDigits}`);
-                    }
-                }
-
                 // Send booking confirmation to customer via WhatsApp — uses Messaggi di Sistema templates
                 const custPhone = booking.customer_phone || booking.booking_details?.customer?.phone;
                 const baseUrl = process.env.URL || 'https://platform.dr7ai.com';
@@ -2186,25 +2024,11 @@ const handler: Handler = async (event) => {
                     ...cardInfoLink,
                 };
 
-                let cliente: any = null;
-                if (custIdLink) {
-                    const { data } = await supabase.from('customers_extended').select('id, metadata').eq('id', custIdLink).maybeSingle();
-                    cliente = data;
-                }
-                if (!cliente && custEmailLink) {
-                    const { data } = await supabase.from('customers_extended').select('id, metadata').eq('email', custEmailLink).maybeSingle();
-                    cliente = data;
-                }
-
-                if (cliente) {
-                    await supabase.from('customers_extended').update({
-                        metadata: applyTokenizedCardUpdate(cliente.metadata, aggiornamento),
-                        updated_at: new Date().toISOString(),
-                    }).eq('id', cliente.id);
-                    console.log(`[nexi-payment-callback] Link cliente: carta registrata sulla scheda ${cliente.id}`);
-                } else {
-                    console.warn(`[nexi-payment-callback] Link cliente: nessuna scheda trovata (id=${custIdLink || '-'}, email=${custEmailLink || '-'}) — carta salvata solo sulla transazione`);
-                }
+                // Link senza tokenizzazione: la carta si vede ma non e' addebitabile.
+                if (meta.tokenization_requested === false) Object.assign(aggiornamento, { nexi_card_non_addebitabile: true });
+                const schedaLink = await salvaCartaSuScheda(supabase, idsCliente(null, meta), custEmailLink, aggiornamento);
+                if (schedaLink) console.log(`[nexi-payment-callback] Link cliente: carta registrata sulla scheda ${schedaLink}`);
+                else console.warn(`[nexi-payment-callback] Link cliente: nessuna scheda trovata (id=${custIdLink || '-'}, email=${custEmailLink || '-'}) — carta salvata solo sulla transazione`);
             } catch (linkErr) {
                 console.error('[nexi-payment-callback] Link cliente: registrazione carta fallita (non bloccante):', linkErr);
             }

@@ -2,6 +2,8 @@
  * Report Cliente — Full customer profile modal
  * Shows KPIs, booking history, wallet, documents, risk score, economic chart
  */
+import { IconaCarta } from '../../../components/CartaBadge'
+import { cartaDaMetadata } from '../../../utils/carteClienti'
 import { useState, useEffect, useMemo, Suspense } from 'react'
 import { ScheletroTesto } from '../../../components/Scheletro'
 import { authFetch } from '../../../utils/authFetch'
@@ -878,7 +880,7 @@ export default function ReportClienteModal({ customerId, onClose }: ReportClient
       const days = Math.floor((Date.now() - kpis.lastDate.getTime()) / 86400000)
       if (days > 180) out.push({ level: 'info', title: 'Cliente inattivo', detail: `Ultima attività ${days} giorni fa` })
     }
-    if (!customer?.metadata?.nexi_contract_id) {
+    if (!cartaDaMetadata(customer?.metadata)) {
       out.push({ level: 'info', title: 'Carta non tokenizzata', detail: 'Nessun addebito automatico disponibile' })
     }
     if (kpis.danniCount > 0) {
@@ -1040,6 +1042,7 @@ export default function ReportClienteModal({ customerId, onClose }: ReportClient
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-2xl font-bold text-theme-text-primary truncate">{customerName}</h2>
                   {statusBadge(customer.status_cliente)}
+                  {cartaDaMetadata(customer.metadata) && <IconaCarta carta={cartaDaMetadata(customer.metadata)!} />}
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wide ${clubTier.badge}`}>
                     {clubTier.label} · {clubTier.reward}%
                   </span>

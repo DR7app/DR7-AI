@@ -1,4 +1,6 @@
 import { avvisoClasses } from '../utils/clientStatusConfig'
+import EmtnScoreBadge, { UUID_CLIENTE } from './EmtnScoreBadge'
+import CartaBadge from './CartaBadge'
 import {
   DR7_CLUB_BADGE_CLASS,
   useClientStatus,
@@ -11,6 +13,9 @@ interface Props extends ClientStatusLookupKeys {
   dr7Club?: boolean
   size?: 'sm' | 'md'
   className?: string
+  /** Id del cliente (scheda o account) per EMTN e carta. Se manca si usano
+   *  customerId / userId; null = niente EMTN e niente carta. */
+  clienteId?: string | null
 }
 
 export default function ClientStatusBadge({
@@ -22,6 +27,7 @@ export default function ClientStatusBadge({
   phone,
   size = 'sm',
   className = '',
+  clienteId,
 }: Props) {
   const { lookup, tierMeta } = useClientStatus()
   const hasAnyKey = !!(customerId || userId || email || phone)
@@ -31,7 +37,11 @@ export default function ClientStatusBadge({
   const resolvedDr7 = dr7Club ?? looked?.dr7Club ?? false
 
   if (!resolvedTier && !resolvedDr7 && hasAnyKey) resolvedTier = 'new'
-  if (!resolvedTier && !resolvedDr7) return null
+  // 15/12/2026 (direzione): EMTN e carta tokenizzata ovunque compaia lo stato
+  // del cliente, sempre per id.
+  const idCliente = clienteId !== undefined ? clienteId
+    : [customerId, userId].find((v): v is string => !!v && UUID_CLIENTE.test(v)) || null
+  const extra = idCliente ? <><EmtnScoreBadge clienteId={idCliente} /><CartaBadge clienteId={idCliente} /></> : null
 
   const sizeCls = size === 'md' ? 'px-2 py-0.5 text-xs' : 'px-1.5 py-0.5 text-[10px]'
   const baseCls = `inline-flex items-center rounded font-bold border whitespace-nowrap ${sizeCls}`
@@ -40,7 +50,7 @@ export default function ClientStatusBadge({
   // `badgeVisibile` a false nasconde il badge senza togliere lo status.
   const meta = resolvedTier ? tierMeta(resolvedTier) : null
   const showTier = !!meta && meta.badgeVisibile
-  if (!showTier && !resolvedDr7) return null
+  if (!showTier && !resolvedDr7 && !extra) return null
 
   return (
     <span className={`inline-flex items-center gap-1 flex-wrap ${className}`}>
@@ -76,6 +86,7 @@ export default function ClientStatusBadge({
           DR7 Club
         </span>
       )}
+      {extra}
     </span>
   )
 }

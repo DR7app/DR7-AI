@@ -8,6 +8,7 @@ import { formatEUR, centsToEuros } from '../../../utils/moneyUtils'
 import { logger } from '../../../utils/logger'
 import { authFetch } from '../../../utils/authFetch'
 import ClientStatusBadge from '../../../components/ClientStatusBadge'
+import { idClienteEmtn } from '../../../components/EmtnScoreBadge'
 import NumeroTelefono from '../../../components/NumeroTelefono'
 import { risolviTelefonoCliente } from '../../../utils/telefonoCliente'
 import { useRentalConfig } from '../../../hooks/useRentalConfig'
@@ -270,6 +271,7 @@ export default function BookingDetailsPanel({ booking, onClose, onEdit }: Bookin
               <span>{booking.customer_name || resolvedCustomer?.name || booking.booking_details?.customer?.fullName || booking.guest_name || 'Cliente Sconosciuto'}</span>
               <ClientStatusBadge
                 size="md"
+                clienteId={idClienteEmtn(booking)}
                 userId={booking.user_id || booking.booking_details?.customer?.customerId}
                 email={booking.customer_email || resolvedCustomer?.email || booking.booking_details?.customer?.email}
                 phone={booking.customer_phone || resolvedCustomer?.phone || booking.booking_details?.customer?.phone}
