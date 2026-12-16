@@ -767,6 +767,60 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
     }
   }
 
+  // 16/12/2026 (direzione): il nome dell'operatore si corregge da qui. Vive in
+  // due tabelle (admins = accesso, operatori_persone = orari e buste paga) e
+  // l'ordine del roster e' una lista di NOMI: si aggiornano tutti e tre,
+  // altrimenti la persona resta col nome vecchio negli orari e scivola in fondo.
+  const [rosterVersione, setRosterVersione] = useState(0)
+  async function rinominaOperatore(admin: Admin, value: string) {
+    const nuovo = value.trim().replace(/\s+/g, ' ')
+    if (!nuovo) { toast.error('Il nome non puo\' essere vuoto'); return }
+    if (updateFieldLockRef.current) return
+    updateFieldLockRef.current = true
+    try {
+      const { data: righe, error } = await supabase
+        .from('admins').update({ nome: nuovo }).eq('id', admin.id).select('id')
+      // Nessuna riga = il database ha rifiutato in silenzio (permessi).
+      if (error || !righe?.length) {
+        toast.error(`Nome non salvato: ${error?.message || 'permesso negato'}`)
+        return
+      }
+      setAdmins(prev => prev.map(a => a.id === admin.id ? { ...a, nome: nuovo } : a))
+
+      const avvisi: string[] = []
+      if (admin.persona_id) {
+        const [nome, ...resto] = nuovo.split(' ')
+        // Una parola sola = si corregge il nome, il cognome registrato resta.
+        const campi = resto.length > 0 ? { nome, cognome: resto.join(' ') } : { nome }
+        const { data: persone, error: errPersona } = await supabase
+          .from('operatori_persone').update(campi).eq('id', admin.persona_id).select('id')
+        if (errPersona || !persone?.length) avvisi.push('orari e buste paga')
+      }
+
+      const vecchio = admin.nome || ''
+      const { data: cfgRow, error: errCfg } = await supabase
+        .from('centralina_pro_config').select('config').eq('id', 'main').maybeSingle()
+      const cfg = (cfgRow?.config || {}) as Record<string, unknown>
+      const op = (cfg.operatori || {}) as Record<string, unknown>
+      const ordine = Array.isArray(op.roster_order) ? op.roster_order.map(String) : []
+      if (errCfg) avvisi.push('ordine del roster')
+      else if (vecchio && ordine.includes(vecchio)) {
+        const { error: errRoster } = await supabase
+          .from('centralina_pro_config')
+          .update({ config: { ...cfg, operatori: { ...op, roster_order: ordine.map(n => n === vecchio ? nuovo : n) } } })
+          .eq('id', 'main')
+        if (errRoster) avvisi.push('ordine del roster')
+        else setRosterVersione(v => v + 1)
+      }
+
+      logAdminAction('operatore_rinominato', 'admin', admin.id, { da: admin.nome, a: nuovo })
+      if (avvisi.length > 0) toast.error(`Nome salvato, ma non aggiornato in: ${avvisi.join(', ')}`, { duration: 8000 })
+      else toast.success('Nome aggiornato')
+    } finally {
+      updateFieldLockRef.current = false
+    }
+  }
+
   // ─── Foto profilo operatore ─────────────────────────────────────────────
   // La foto sta su operatori_persone.avatar_url (bucket `operator-avatars`),
   // la stessa colonna che leggono Rilevazione Orari, Report Operatori, Payroll
@@ -1015,7 +1069,7 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
       </div>
 
       {/* Direzione-only: roster sort + KPI exclusion config */}
-      {canEditOperators && <RosterConfigEditor admins={admins} />}
+      {canEditOperators && <RosterConfigEditor key={rosterVersione} admins={admins} />}
 
       {/* ─── Operator switcher ──────────────────────────────────────── */}
       <div className="flex flex-wrap gap-2">
@@ -1111,6 +1165,7 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
                 </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 text-xs">
+                <ProfileFieldEditable key={`nome-${selected.id}`} label="Nome e cognome" value={selected.nome}  placeholder="Nome e cognome"                canEdit={canEditOperators} onSave={(v) => rinominaOperatore(selected, v)} />
                 <ProfileFieldEditable label="Sede"            value={selected.sede}             placeholder="es. Cagliari"                  canEdit={canEditOperators} onSave={(v) => updateOperatorField(selected.id, 'sede', v)} />
                 <ProfileFieldEditable label="Reparto"         value={selected.reparto}          placeholder="es. Direzione"                 canEdit={canEditOperators} onSave={(v) => updateOperatorField(selected.id, 'reparto', v)} />
                 <ProfileFieldEditable label="Tipo rapporto"   value={selected.tipo_rapporto}    placeholder="Dipendente / Collaboratore…"   canEdit={canEditOperators} onSave={(v) => updateOperatorField(selected.id, 'tipo_rapporto', v)} />
