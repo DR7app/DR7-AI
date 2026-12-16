@@ -2,7 +2,8 @@ import { Handler, schedule } from '@netlify/functions';
 import { createClient } from '@supabase/supabase-js';
 import { renderTemplate } from './utils/messageTemplates';
 import { getMarketingConfig } from './utils/loadMarketing';
-import { conSystemControl, funzioneFerma } from './utils/systemControl'
+import { conSystemControl, funzioneFerma, registraEvento } from './utils/systemControl'
+import { prenotaAuguri, liberaAuguri, chiavePersona } from './utils/prenotaAuguri'
 import { nellaLinguaDelTelefono } from './utils/i18n'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
@@ -132,6 +133,13 @@ const birthdayHandler: Handler = async (event) => {
 
     // Filter customers whose birthday matches the target date (offset dinamico).
     const customersToMessage: typeof customers = [];
+    // 16/12/2026: stessa persona con due schede = un solo messaggio.
+    const personeViste = new Set<string>();
+    for (const c of customers || []) {
+      if (!sentCustomerIds.has(c.id) || !c.data_nascita) continue;
+      const nascita = parseBirthday(c.data_nascita);
+      if (nascita) personeViste.add(chiavePersona(c, nascita));
+    }
 
     for (const customer of customers || []) {
       if (!customer.data_nascita || !customer.telefono) continue;
@@ -144,6 +152,12 @@ const birthdayHandler: Handler = async (event) => {
 
       // Check if birthday matches target date (month and day)
       if (birthDate.getMonth() + 1 === targetMonth && birthDate.getDate() === targetDay) {
+        const persona = chiavePersona(customer, birthDate);
+        if (personeViste.has(persona)) {
+          console.log(`[Birthday Auto] Scheda doppia saltata: ${customer.id}`);
+          continue;
+        }
+        personeViste.add(persona);
         customersToMessage.push(customer);
       }
     }
@@ -154,7 +168,30 @@ const birthdayHandler: Handler = async (event) => {
     let errors = 0;
 
     for (const customer of customersToMessage) {
+      // 16/12/2026: la riga in birthday_messages si scrive PRIMA di creare i
+      // codici e spedire. Due giri insieme: il secondo trova la riga e salta.
+      let prenotazioneId: string | null = null;
+      const libera = async () => {
+        if (prenotazioneId) await liberaAuguri(supabase, prenotazioneId);
+        prenotazioneId = null;
+      };
       try {
+        const presa = await prenotaAuguri(supabase, customer.id, currentYear);
+        if (presa.esito === 'gia_inviato') {
+          console.log(`[Birthday Auto] Gia' inviato quest'anno, salto: ${customer.id}`);
+          continue;
+        }
+        if (presa.esito === 'errore') {
+          console.error(`[Birthday Auto] Invio non registrabile, non spedisco: ${presa.errore}`);
+          await registraEvento({
+            messaggio: `Auguri non inviati: birthday_messages non scrivibile (${presa.errore})`,
+            categoria: 'automatismo', modulo: 'send-birthday-messages', funzione: 'send-birthday-messages', origine: 'cron',
+          });
+          errors++;
+          continue;
+        }
+        prenotazioneId = presa.id;
+
         // Get first name
         const firstName = customer.nome || customer.cognome || 'Cliente';
         const fullName = `${customer.nome || ''} ${customer.cognome || ''}`.trim() || 'Cliente';
@@ -228,6 +265,7 @@ const birthdayHandler: Handler = async (event) => {
 
         if (codeError) {
           console.error(`[Birthday Auto] Failed to save discount code for ${customer.nome}:`, codeError);
+          await libera();
           errors++;
           continue;
         }
@@ -266,6 +304,7 @@ const birthdayHandler: Handler = async (event) => {
         });
         if (!personalizedMessage) {
           console.warn(`[Birthday Auto] Pro template disappeared mid-run for ${fullName} — skipping`);
+          await libera();
           errors++;
           continue;
         }
@@ -280,6 +319,7 @@ const birthdayHandler: Handler = async (event) => {
         }
         if (cleanPhone.length < 10) {
           console.log(`[Birthday Auto] Skipping ${customer.nome}: invalid phone ${customer.telefono}`);
+          await libera();
           errors++;
           continue;
         }
@@ -287,12 +327,17 @@ const birthdayHandler: Handler = async (event) => {
         // Send via Green API
         const greenApiUrl = `https://api.greenapi.com/waInstance${GREEN_API_INSTANCE_ID}/sendMessage/${GREEN_API_TOKEN}`;
 
+        const testoFinale = await nellaLinguaDelTelefono(cleanPhone, personalizedMessage);
+        // Da qui il messaggio puo' essere partito anche se la risposta si perde:
+        // la prenotazione si libera solo con un rifiuto esplicito.
+        const idInvio = prenotazioneId;
+        prenotazioneId = null;
         const response = await fetch(greenApiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             chatId: `${cleanPhone}@c.us`,
-            message: await nellaLinguaDelTelefono(cleanPhone, personalizedMessage)
+            message: testoFinale
           })
         });
 
@@ -300,21 +345,19 @@ const birthdayHandler: Handler = async (event) => {
 
         if (!response.ok || result.error) {
           console.error(`[Birthday Auto] Failed to send to ${customer.nome}:`, result);
+          await liberaAuguri(supabase, idInvio);
           errors++;
           continue;
         }
 
         console.log(`[Birthday Auto] ✅ Sent to ${customer.nome} ${customer.cognome} (${cleanPhone}) with code ${discountCode}`);
 
-        // Record as sent
-        await supabase
+        // La riga c'e' gia' (prenotazione): si completa col testo inviato.
+        const { error: erroreRiga } = await supabase
           .from('birthday_messages')
-          .insert({
-            customer_id: customer.id,
-            year: currentYear,
-            message_text: personalizedMessage,
-            sent_via: 'green_api_auto'
-          });
+          .update({ message_text: personalizedMessage, sent_via: 'green_api_auto', sent_at: new Date().toISOString() })
+          .eq('id', idInvio);
+        if (erroreRiga) console.error('[Birthday Auto] riga non completata:', erroreRiga.message);
 
         // Log to sent_messages_log
         try {
@@ -365,6 +408,7 @@ const birthdayHandler: Handler = async (event) => {
 
       } catch (err) {
         console.error(`[Birthday Auto] Error sending to ${customer.nome}:`, err);
+        await libera();
         errors++;
       }
     }
