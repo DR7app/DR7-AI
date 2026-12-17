@@ -531,17 +531,11 @@ export default function AdminDashboard() {
   // preventivi, NON ha permesso sulle prenotazioni complete.
   const isCollaboratore = hasPermission('reservations-preventivi') && !hasPermission('reservations')
 
-  // Hide-keys espliciti: spuntando un "hide:X" nella modale invito,
-  // l'elemento UI corrispondente sparisce per QUELL'operatore. Non
-  // toccano gli altri utenti perché si leggono direttamente da
-  // permissions[] (no bypass direzione/developer/`*`).
-  // 17/12/2026 (direzione): "I miei orari" NON si nasconde piu' cosi'. Serve a
-  // timbrare e lo devono vedere tutti gli operatori; `hide:miei-orari` era
-  // finito per errore su direzione e interni (wildcard espanso, 20/08) e non
-  // c'era piu' una casella per toglierlo. I collaboratori esterni restano
+  // 17/12/2026 (direzione): "I miei orari" serve a timbrare e lo vedono tutti
+  // gli operatori interni. La chiave `hide:miei-orari` non conta piu': era
+  // finita per errore su direzione e interni (wildcard espanso, 20/08) e non
+  // c'era piu' una casella per toglierla. I collaboratori esterni restano
   // esclusi da isCollaboratore.
-  const isHidden = (key: 'allarmi' | 'richieste-no-cauzione') =>
-    Array.isArray(permissions) && permissions.includes(`hide:${key}`)
 
   async function handleSignOut() {
     clearAdminCache()
