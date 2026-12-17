@@ -183,10 +183,23 @@ function DocumentiSubTab() {
   const [ricerca, setRicerca] = useState('')
   const ricercaRef = useRef('')
   const primoCaricamentoRef = useRef(true)
+  // 17/12/2026 (direzione): "Non firmati" mostra subito chi deve ancora
+  // firmare, su TUTTE le richieste e non solo sulle ultime 100.
+  const [soloNonFirmati, setSoloNonFirmati] = useState(false)
+  const [totaleNonFirmati, setTotaleNonFirmati] = useState(0)
+  const soloNonFirmatiRef = useRef(false)
+  const caricamentoRef = useRef(0)
 
   useEffect(() => {
     loadRequests()
   }, [])
+
+  function cambiaFiltro(nonFirmati: boolean) {
+    if (nonFirmati === soloNonFirmatiRef.current) return
+    soloNonFirmatiRef.current = nonFirmati
+    setSoloNonFirmati(nonFirmati)
+    loadRequests({ silenzioso: true })
+  }
 
   useEffect(() => {
     ricercaRef.current = ricerca
@@ -197,13 +210,16 @@ function DocumentiSubTab() {
 
   const COLONNE_RICHIESTE = 'id, contract_id, booking_id, signer_name, signer_email, signer_phone, status, document_name, document_url, signed_pdf_url, signed_at, created_at, token_expires_at, posizione_firma, gruppo_firma'
 
-  async function cercaRichieste(testo: string): Promise<{ data: SignatureRequest[] | null; error: unknown }> {
+  async function cercaRichieste(testo: string, nonFirmati: boolean): Promise<{ data: SignatureRequest[] | null; error: unknown }> {
     // PostgREST restituisce al massimo 1000 righe per volta: si legge a pagine.
     const trovate: SignatureRequest[] = []
     for (let da = 0; ; da += 1000) {
-      const { data, error } = await supabase
+      let q = supabase
         .from('signature_requests')
-        .select(`${COLONNE_RICHIESTE}, ricerca_contratto:contracts(contract_number, customer_name, customer_phone, customer_tax_code, vehicle_name), ricerca_prenotazione:bookings(vehicle_plate, vehicle_name, customer_name, customer_phone)`)
+        .select(`${COLONNE_RICHIESTE}, ricerca_contratto:contracts(contract_number, customer_name, customer_phone, customer_tax_code, vehicle_name), ricerca_prenotazione:bookings(status, vehicle_plate, vehicle_name, customer_name, customer_phone)`)
+      // Superate e annullate non aspettano nessuna firma: restano fuori.
+      if (nonFirmati) q = q.in('status', ['pending', 'otp_sent', 'otp_verified', 'expired'])
+      const { data, error } = await q
         .order('created_at', { ascending: false })
         .range(da, da + 999)
       if (error) return { data: null, error }
@@ -212,26 +228,30 @@ function DocumentiSubTab() {
         ricerca_prenotazione: Record<string, string | null> | null
       }>
       for (const { ricerca_contratto: c, ricerca_prenotazione: b, ...r } of righe) {
+        if (nonFirmati && ['cancelled', 'annullata'].includes(String(b?.status || '').toLowerCase())) continue
         const campi = [
           r.signer_name, r.signer_email, r.signer_phone, r.document_name,
           c?.contract_number, c?.customer_name, c?.customer_phone, c?.customer_tax_code, c?.vehicle_name,
           b?.vehicle_plate, b?.vehicle_name, b?.customer_name, b?.customer_phone,
         ]
-        if (corrispondeRicerca(testo, campi)) trovate.push(r as SignatureRequest)
+        if (testo.length < 2 || corrispondeRicerca(testo, campi)) trovate.push(r as SignatureRequest)
       }
       if (righe.length < 1000) break
     }
-    return { data: trovate.slice(0, 100), error: null }
+    if (nonFirmati) setTotaleNonFirmati(trovate.length)
+    return { data: nonFirmati ? trovate : trovate.slice(0, 100), error: null }
   }
 
   async function loadRequests(opzioni: { silenzioso?: boolean } = {}) {
     // Senza silenzioso la pagina torna allo scheletro e il campo di ricerca
     // perderebbe il focus a ogni lettera.
     if (!opzioni.silenzioso) setLoading(true)
+    const questo = ++caricamentoRef.current
     try {
       const testo = ricercaRef.current.trim()
-      const { data, error } = testo.length >= 2
-        ? await cercaRichieste(testo)
+      const nonFirmati = soloNonFirmatiRef.current
+      const { data, error } = testo.length >= 2 || nonFirmati
+        ? await cercaRichieste(testo, nonFirmati)
         : await supabase
           .from('signature_requests')
           .select(COLONNE_RICHIESTE)
@@ -244,16 +264,18 @@ function DocumentiSubTab() {
       // Look up sender (admin) for each request via admin_activity_log
       if (reqs.length > 0) {
         const ids = reqs.map(r => r.id)
-        const { data: logs } = await supabase
-          .from('admin_activity_log')
-          .select('entity_id, admin_name, admin_email')
-          .eq('action', 'send_trustera_document')
-          .in('entity_id', ids)
-
         const senderMap = new Map<string, { name: string | null; email: string | null }>()
-        logs?.forEach(l => {
-          senderMap.set(l.entity_id, { name: l.admin_name, email: l.admin_email })
-        })
+        // A blocchi di 100: con tutti i non firmati l'indirizzo sarebbe troppo lungo.
+        for (let i = 0; i < ids.length; i += 100) {
+          const { data: logs } = await supabase
+            .from('admin_activity_log')
+            .select('entity_id, admin_name, admin_email')
+            .eq('action', 'send_trustera_document')
+            .in('entity_id', ids.slice(i, i + 100))
+          logs?.forEach(l => {
+            senderMap.set(l.entity_id, { name: l.admin_name, email: l.admin_email })
+          })
+        }
         for (const r of reqs) {
           const sender = senderMap.get(r.id)
           if (sender) {
@@ -263,6 +285,8 @@ function DocumentiSubTab() {
         }
       }
 
+      // Superato da un caricamento piu' recente (altra ricerca o altro filtro).
+      if (questo !== caricamentoRef.current) return
       setRequests(reqs)
     } catch (err: unknown) {
       console.error('Failed to load signature requests:', err)
@@ -1049,12 +1073,28 @@ function DocumentiSubTab() {
         placeholder="Cerca per nome, telefono, email, documento, n. contratto o targa..."
       />
 
+      <div className="flex flex-wrap gap-2">
+        {[false, true].map(nonFirmati => (
+          <button
+            key={String(nonFirmati)}
+            type="button"
+            onClick={() => cambiaFiltro(nonFirmati)}
+            aria-pressed={soloNonFirmati === nonFirmati}
+            className={`px-4 py-2 rounded-full border text-sm font-semibold transition-colors ${soloNonFirmati === nonFirmati
+              ? 'bg-dr7-gold border-dr7-gold text-white'
+              : 'bg-theme-bg-tertiary border-theme-border text-theme-text-secondary hover:text-theme-text-primary'}`}
+          >
+            {nonFirmati ? `Non firmati${soloNonFirmati && totaleNonFirmati > 0 ? ` (${totaleNonFirmati})` : ''}` : 'Tutti'}
+          </button>
+        ))}
+      </div>
+
       {/* Requests List */}
       <div className="space-y-3">
         {requests.length === 0 ? (
           <div className="bg-theme-bg-secondary rounded-lg p-12 text-center">
             <p className="text-theme-text-muted text-lg">
-              {ricerca.trim().length >= 2 ? 'Nessun risultato per questa ricerca' : 'Nessuna richiesta di firma'}
+              {ricerca.trim().length >= 2 ? 'Nessun risultato per questa ricerca' : soloNonFirmati ? 'Nessun documento da firmare' : 'Nessuna richiesta di firma'}
             </p>
           </div>
         ) : (
