@@ -3,6 +3,8 @@ import { ScheletroTabella, ScheletroTesto } from '../../../components/Scheletro'
 import toast from 'react-hot-toast'
 import { supabase } from '../../../supabaseClient'
 import { useAdminRole } from '../../../hooks/useAdminRole'
+import { puoCorreggereOrari } from '../../../utils/timbratura'
+import TimbraModal from './MyDayEditorModal'
 import Button from './Button'
 import OperatorProfileModal from './OperatorProfileModal'
 import { preparaAvatarJpeg, AvatarError, AVATAR_ACCEPT } from '../../../utils/avatarImage'
@@ -148,7 +150,9 @@ type ViewMode = 'giornaliera' | 'settimanale' | 'mensile' | 'personalizzato'
  *   on own rows. Other rows are read-only.
  */
 export default function RilevazioneOrariTab() {
-    const { hasRole } = useAdminRole()
+    const { hasRole, adminEmail } = useAdminRole()
+    // 17/12/2026: solo la direzione scrive gli orari a mano; gli altri timbrano coi pulsanti.
+    const correggeOrari = puoCorreggereOrari(adminEmail)
     // Direzione (Valerio, Ilenia) + ophe (developer/manutentrice del
     // sistema) vedono i report di TUTTI gli operatori. Tutti gli altri
     // admin vedono solo i propri orari. La detail-row del singolo
@@ -530,7 +534,7 @@ export default function RilevazioneOrariTab() {
                 <div
                     onClick={() => setEditMyDay(true)}
                     className="bg-theme-bg-secondary rounded-xl border border-theme-border p-5 cursor-pointer hover:shadow-md transition"
-                    title="Clicca per inserire i tuoi orari"
+                    title={correggeOrari ? 'Clicca per inserire i tuoi orari' : 'Clicca per timbrare'}
                 >
                     <div className="flex items-center gap-4">
                         <div className="flex-shrink-0 w-14 h-14 rounded-full bg-theme-bg-tertiary text-theme-text-primary flex items-center justify-center text-xl font-bold border border-theme-border">
@@ -538,7 +542,9 @@ export default function RilevazioneOrariTab() {
                         </div>
                         <div className="flex-1 min-w-0">
                             <p className="text-sm text-theme-text-secondary">
-                                I tuoi orari del {new Date(refDate).toLocaleDateString('it-IT', { timeZone: ROME_TZ, weekday: 'long', day: 'numeric', month: 'long' })} — clicca per inserire/modificare
+                                {correggeOrari
+                                    ? `I tuoi orari del ${new Date(refDate).toLocaleDateString('it-IT', { timeZone: ROME_TZ, weekday: 'long', day: 'numeric', month: 'long' })} — clicca per inserire/modificare`
+                                    : 'I tuoi orari di oggi — clicca per timbrare'}
                             </p>
                             <p className="text-xl font-bold text-theme-text-primary">{me.nome} {me.cognome || ''}</p>
                             <div className="flex flex-wrap gap-3 mt-1 text-xs text-theme-text-muted">
@@ -550,7 +556,7 @@ export default function RilevazioneOrariTab() {
                         </div>
                         <div className="text-right flex flex-col items-end gap-2">
                             <StatoLabel s={myStato} large />
-                            <span className="text-xs text-theme-text-primary underline">Inserisci orari →</span>
+                            <span className="text-xs text-theme-text-primary underline">{correggeOrari ? 'Inserisci orari →' : 'Timbra →'}</span>
                         </div>
                     </div>
                 </div>
@@ -977,7 +983,10 @@ export default function RilevazioneOrariTab() {
                 <OperatorProfileModal operatore={profileOp} periodo={view === 'giornaliera' ? undefined : { from: periodRange.start, to: periodRange.end }} onClose={() => setProfileOp(null)} />
             )}
 
-            {editMyDay && me && (
+            {editMyDay && !correggeOrari && (
+                <TimbraModal onClose={() => setEditMyDay(false)} onSaved={() => load()} />
+            )}
+            {editMyDay && me && correggeOrari && (
                 <MyDayEditorModal
                     operatore={me}
                     data={toRomeDate(refDate)}
