@@ -145,6 +145,7 @@ import { buildConfigOverlay, getVehicleSforoOverride } from '../../../utils/conf
 import { getKmIncluded, getUnlimitedKmPrice as getUnlimitedKmPriceFromConfig, getInsuranceOptions as getInsuranceOptionsFromConfig, getInsuranceNameById, getInsuranceOptionById, isRcaInsurance, getDeliveryPricePerKmForCategory } from '../../../utils/configLookup'
 import { ricalcolaCosto } from '../../../utils/costoTragitto'
 import { kmFromDR7Office } from '../../../utils/dr7Distance'
+import { minutiDallaSede, oraPartenza, vociConsegnaRitiro } from '../../../utils/partenzaAutista'
 import { resolvePacchetti } from '../../../utils/pacchettiResolver'
 // 2026-08: il gate auto-fattura per metodo di pagamento vive SOLO nel server
 // (generate-invoice-from-booking → Centralina Pro > Fiscale). Niente pre-check client.
@@ -9238,6 +9239,20 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
           toast.error('Template "Notifica Autista — Uscita Straordinaria" mancante/disattivato in Messaggi di Sistema Pro: nessun avviso autista inviato. Configuralo per abilitare l\'invio.', { duration: 11000 })
         } else {
           const tplBody = autTpl.message_body
+          // 18/12/2026 (direzione): l'autista esce dalla sede prima dell'orario
+          // del cliente: tragitto in auto calcolato una volta per tratta.
+          // Consegna/ritiro in sede: nessun tragitto. Indirizzo non trovato:
+          // il messaggio parte lo stesso, senza l'ora di partenza.
+          const inSede = (luogo: string) => luogo === 'dr7_office'
+          const partenzaDi = async (ora: string, luogo: string, indirizzo: string) => {
+            if (!ora || inSede(luogo)) return null
+            const minuti = await minutiDallaSede(indirizzo)
+            return minuti == null ? null : oraPartenza(ora, minuti)
+          }
+          const [partenzaConsegna, partenzaRitiro] = await Promise.all([
+            autistiRitiro.length ? partenzaDi(formData.pickup_time, formData.pickup_location, pickupLocationLabel) : null,
+            autistiRiconsegna.length ? partenzaDi(formData.return_time, formData.dropoff_location, dropoffLocationLabel) : null,
+          ])
           for (const { aut, legs } of Object.values(groups)) {
             console.log('[autista-debug] processing', aut.id, aut.full_name, 'phone=', JSON.stringify(aut.phone), 'isCustomer=', aut.id === customerId, '=> willSkip=', (!aut.phone || aut.id === customerId))
             if (!aut.phone || aut.id === customerId) continue
@@ -9279,6 +9294,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
             }
             let autMsg = tplBody
             for (const [k, v] of Object.entries(vars)) autMsg = autMsg.split(`{${k}}`).join(v)
+            autMsg = vociConsegnaRitiro(autMsg, { consegna: hasRit ? partenzaConsegna : null, ritiro: hasRic ? partenzaRitiro : null })
             try {
               const _r = await fetch('/.netlify/functions/send-whatsapp-notification', {
                 method: 'POST',
