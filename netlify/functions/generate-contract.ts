@@ -6,6 +6,7 @@ import { tipoDaEtichetta } from '../../src/utils/tipoCategoria'
 import { createClient } from '@supabase/supabase-js'
 import { PDFDocument, rgb, StandardFonts, PDFName, PDFArray, PDFDict, PDFString, PDFHexString, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rectangle, clip, endPath } from 'pdf-lib'
 import { contenutoPng, posizioneLogo } from './utils/riquadroLogo'
+import { caricaAsset } from './utils/mandatoRatePdf'
 import { requireAuth } from './require-auth'
 import { computeRentalBillingDays } from './utils/computeRentalBillingDays'
 import { loadBusinessConfig, businessRowForServiceType } from './utils/businessConfig'
@@ -21,7 +22,7 @@ import { nellaLinguaDelTelefono } from './utils/i18n'
 import { formatIbanGroups } from '../../src/utils/ibanValidation'
 import {
     adattaCorpo, campi2026, eModello2026, leggiPostiFirma, noteContratto, postiFirma, ruoloFirmatario, ruoloProprietario,
-    scriviNote, segnaPostiFirma, socioVandalici, spunta, type Persona, type PostoFirma,
+    scriviNote, segnaPostiFirma, socioVandalici, spunta, timbraLocatore, type Persona, type PostoFirma,
 } from './utils/contratto2026'
 import { isPrenotazioneTour } from '../../src/utils/prenotazioneTour'
 
@@ -472,7 +473,7 @@ async function reconductSignedContract(params: {
         const certId = `TR-${new Date().getFullYear()}-${(origHash || 'DR7TRUST0').slice(0, 8).toUpperCase()}`
         const verifyUrl = `https://dr7trust.com/verify/${origHash || signedReq.id || ''}`
         let qrImage: any = null
-        try { qrImage = await pdfDoc.embedPng(new Uint8Array(await QRCode.toBuffer(verifyUrl, { type: 'png', width: 300, margin: 1 }))) }
+        try { qrImage = await pdfDoc.embedPng(new Uint8Array(await QRCode.toBuffer(verifyUrl, { type: 'png', width: 300, margin: 1, color: { dark: '#000000ff', light: '#ffffff00' } }))) }
         catch (e: any) { console.warn('[reconduct] QR non generato:', e?.message) }
         let logoImage: any = null
         try { const lr = await fetch('https://dr7trust.com/dr7trust-logo.png'); if (lr.ok) logoImage = await pdfDoc.embedPng(new Uint8Array(await lr.arrayBuffer())) }
@@ -482,7 +483,7 @@ async function reconductSignedContract(params: {
         const drawSeal = (pg: any, signerName: string, signedAtIso: string | undefined, sx: number, sy: number, scala = 1) => {
             const sw = 130, sh = 42
             if (scala !== 1) pg.pushOperators(pushGraphicsState(), concatTransformationMatrix(scala, 0, 0, scala, sx * (1 - scala), sy * (1 - scala)))
-            pg.drawRectangle({ x: sx, y: sy, width: sw, height: sh, borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75, color: rgb(1, 1, 1) })
+            // 17/12/2026: senza sfondo ne' cornice, come DR7 Trust (coprirebbe il timbro).
             const headerY = sy + sh - 12
             if (logoImage) {
                 const hLogoH = 9, hLogoW = (logoImage.width / logoImage.height) * hLogoH
@@ -2750,11 +2751,15 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
         // Le firme del modello 2026 non stanno sull'ultima pagina: i posti si
         // scrivono nel PDF e DR7 Trust li legge da li'.
         if (modello2026) {
-            segnaPostiFirma(pdfDoc, postiFirma({
+            const posti = postiFirma({
                 sepa: !!pianoRate?.iban,
                 sepaCliente: !!pianoRate?.iban && !pianoRate.iban_titolare,
                 proprietario: ruoloProprietario(bd2026),
-            }))
+            })
+            segnaPostiFirma(pdfDoc, posti)
+            // Il timbro non deve mai impedire di fare il contratto.
+            try { timbraLocatore(pdfDoc, await pdfDoc.embedPng(caricaAsset('timbro-dr7.png', 'contratto')), posti) }
+            catch (timbroErr) { console.error('[generate-contract] timbro DR7 non stampato:', (timbroErr as Error).message) }
         }
 
         // 6. Save and Upload

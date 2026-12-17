@@ -183,21 +183,23 @@ function DocumentiSubTab() {
   const [ricerca, setRicerca] = useState('')
   const ricercaRef = useRef('')
   const primoCaricamentoRef = useRef(true)
-  // 17/12/2026 (direzione): "Non firmati" mostra subito chi deve ancora
-  // firmare, su TUTTE le richieste e non solo sulle ultime 100.
-  const [soloNonFirmati, setSoloNonFirmati] = useState(false)
-  const [totaleNonFirmati, setTotaleNonFirmati] = useState(0)
-  const soloNonFirmatiRef = useRef(false)
+  // 17/12/2026 (direzione): "Non firmati" e "Firmati" cercano su TUTTE le
+  // richieste e non solo sulle ultime 100.
+  type FiltroFirma = 'tutti' | 'non_firmati' | 'firmati'
+  const [filtroFirma, setFiltroFirma] = useState<FiltroFirma>('tutti')
+  const [totaleFiltro, setTotaleFiltro] = useState(0)
+  const filtroFirmaRef = useRef<FiltroFirma>('tutti')
   const caricamentoRef = useRef(0)
 
   useEffect(() => {
     loadRequests()
   }, [])
 
-  function cambiaFiltro(nonFirmati: boolean) {
-    if (nonFirmati === soloNonFirmatiRef.current) return
-    soloNonFirmatiRef.current = nonFirmati
-    setSoloNonFirmati(nonFirmati)
+  function cambiaFiltro(filtro: FiltroFirma) {
+    if (filtro === filtroFirmaRef.current) return
+    filtroFirmaRef.current = filtro
+    setFiltroFirma(filtro)
+    setTotaleFiltro(0)
     loadRequests({ silenzioso: true })
   }
 
@@ -210,7 +212,8 @@ function DocumentiSubTab() {
 
   const COLONNE_RICHIESTE = 'id, contract_id, booking_id, signer_name, signer_email, signer_phone, status, document_name, document_url, signed_pdf_url, signed_at, created_at, token_expires_at, posizione_firma, gruppo_firma'
 
-  async function cercaRichieste(testo: string, nonFirmati: boolean): Promise<{ data: SignatureRequest[] | null; error: unknown }> {
+  async function cercaRichieste(testo: string, filtro: FiltroFirma): Promise<{ data: SignatureRequest[] | null; error: unknown }> {
+    const nonFirmati = filtro === 'non_firmati'
     // PostgREST restituisce al massimo 1000 righe per volta: si legge a pagine.
     const trovate: SignatureRequest[] = []
     for (let da = 0; ; da += 1000) {
@@ -219,6 +222,7 @@ function DocumentiSubTab() {
         .select(`${COLONNE_RICHIESTE}, ricerca_contratto:contracts(contract_number, customer_name, customer_phone, customer_tax_code, vehicle_name), ricerca_prenotazione:bookings(status, vehicle_plate, vehicle_name, customer_name, customer_phone)`)
       // Superate e annullate non aspettano nessuna firma: restano fuori.
       if (nonFirmati) q = q.in('status', ['pending', 'otp_sent', 'otp_verified', 'expired'])
+      if (filtro === 'firmati') q = q.eq('status', 'signed')
       const { data, error } = await q
         .order('created_at', { ascending: false })
         .range(da, da + 999)
@@ -238,7 +242,7 @@ function DocumentiSubTab() {
       }
       if (righe.length < 1000) break
     }
-    if (nonFirmati) setTotaleNonFirmati(trovate.length)
+    if (filtro !== 'tutti' && filtro === filtroFirmaRef.current) setTotaleFiltro(trovate.length)
     return { data: nonFirmati ? trovate : trovate.slice(0, 100), error: null }
   }
 
@@ -249,9 +253,9 @@ function DocumentiSubTab() {
     const questo = ++caricamentoRef.current
     try {
       const testo = ricercaRef.current.trim()
-      const nonFirmati = soloNonFirmatiRef.current
-      const { data, error } = testo.length >= 2 || nonFirmati
-        ? await cercaRichieste(testo, nonFirmati)
+      const filtro = filtroFirmaRef.current
+      const { data, error } = testo.length >= 2 || filtro !== 'tutti'
+        ? await cercaRichieste(testo, filtro)
         : await supabase
           .from('signature_requests')
           .select(COLONNE_RICHIESTE)
@@ -1074,27 +1078,30 @@ function DocumentiSubTab() {
       />
 
       <div className="flex flex-wrap gap-2">
-        {[false, true].map(nonFirmati => (
+        {([['tutti', 'Tutti'], ['non_firmati', 'Non firmati'], ['firmati', 'Firmati']] as const).map(([filtro, etichetta]) => (
           <button
-            key={String(nonFirmati)}
+            key={filtro}
             type="button"
-            onClick={() => cambiaFiltro(nonFirmati)}
-            aria-pressed={soloNonFirmati === nonFirmati}
-            className={`px-4 py-2 rounded-full border text-sm font-semibold transition-colors ${soloNonFirmati === nonFirmati
+            onClick={() => cambiaFiltro(filtro)}
+            aria-pressed={filtroFirma === filtro}
+            className={`px-4 py-2 rounded-full border text-sm font-semibold transition-colors ${filtroFirma === filtro
               ? 'bg-dr7-gold border-dr7-gold text-white'
               : 'bg-theme-bg-tertiary border-theme-border text-theme-text-secondary hover:text-theme-text-primary'}`}
           >
-            {nonFirmati ? `Non firmati${soloNonFirmati && totaleNonFirmati > 0 ? ` (${totaleNonFirmati})` : ''}` : 'Tutti'}
+            {etichetta}{filtroFirma === filtro && totaleFiltro > 0 ? ` (${totaleFiltro})` : ''}
           </button>
         ))}
       </div>
+      {filtroFirma === 'firmati' && totaleFiltro > 100 && (
+        <p className="text-xs text-theme-text-muted">Si vedono gli ultimi 100: per trovarne uno più vecchio usa la ricerca.</p>
+      )}
 
       {/* Requests List */}
       <div className="space-y-3">
         {requests.length === 0 ? (
           <div className="bg-theme-bg-secondary rounded-lg p-12 text-center">
             <p className="text-theme-text-muted text-lg">
-              {ricerca.trim().length >= 2 ? 'Nessun risultato per questa ricerca' : soloNonFirmati ? 'Nessun documento da firmare' : 'Nessuna richiesta di firma'}
+              {ricerca.trim().length >= 2 ? 'Nessun risultato per questa ricerca' : filtroFirma === 'non_firmati' ? 'Nessun documento da firmare' : filtroFirma === 'firmati' ? 'Nessun documento firmato' : 'Nessuna richiesta di firma'}
             </p>
           </div>
         ) : (

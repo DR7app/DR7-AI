@@ -1,4 +1,4 @@
-import { PDFName, PDFString, rgb, type PDFDocument, type PDFFont, type PDFForm } from 'pdf-lib'
+import { PDFName, PDFString, rgb, type PDFDocument, type PDFImage, type PDFFont, type PDFForm } from 'pdf-lib'
 
 /**
  * MODELLO DI CONTRATTO 2026 (15/12/2026, direzione): "Contratto di noleggio di
@@ -173,7 +173,8 @@ const allegatoC = (i: number): PostoFirma => ({ p: 10, x: [31.2, 300.6][i] + 76.
  */
 export function postiFirma(o: { sepa: boolean; sepaCliente: boolean; proprietario: RuoloFirma | null }): Record<RuoloFirma, PostoFirma[]> {
   const posti: Record<RuoloFirma, PostoFirma[]> = {
-    locatore: [contratto(0)],
+    // Il Locatore ha anche il timbro a destra (timbraLocatore): sigillo stretto a sinistra.
+    locatore: [{ p: 8, x: 35, y: 665, s: 0.78 }],
     '1_guidatore': firmatario(1, 0),
     '2_guidatore': firmatario(2, 1),
     fideiussore_1: firmatario(3, 2),
@@ -182,15 +183,28 @@ export function postiFirma(o: { sepa: boolean; sepaCliente: boolean; proprietari
     garante: firmatario(3, 2),
   }
   if (o.sepa) {
-    posti.locatore.push(allegatoC(1))
+    posti.locatore.push({ ...allegatoC(1), x: 366 })
     if (o.sepaCliente) posti['1_guidatore'].push(allegatoC(0))
   }
   if (o.proprietario) {
-    posti.locatore.push(allegatoD(2))
+    posti.locatore.push({ ...allegatoD(2), x: 394.5 })
     posti[o.proprietario].push(allegatoD(0))
     if (o.proprietario !== '1_guidatore') posti['1_guidatore'].push(allegatoD(1))
   }
   return posti
+}
+
+/**
+ * 17/12/2026 (direzione): timbro DR7 (logo, sede, P.IVA), senza sfondo, su
+ * TUTTI i contratti, in ogni riquadro dove firma DR7: "Il Locatore", creditore
+ * dell'Allegato C e locatore dell'Allegato D (solo se gli allegati si usano).
+ */
+export function timbraLocatore(doc: PDFDocument, timbro: PDFImage, posti: Record<RuoloFirma, PostoFirma[]>): void {
+  const pagine = doc.getPages()
+  for (const q of posti.locatore) {
+    const w = q.p === 8 ? 60 : 56
+    pagine[q.p - 1].drawImage(timbro, { x: q.x + 130 * q.s + 4, y: q.y + 2, width: w, height: w * (timbro.height / timbro.width) })
+  }
 }
 
 /**
