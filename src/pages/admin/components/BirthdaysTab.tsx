@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import { codiceNumerico } from '../../../utils/codiceNumerico'
 import { ScheletroTabella, ScheletroTesto } from '../../../components/Scheletro'
 import { supabase } from '../../../supabaseClient'
 import Button from './Button'
@@ -102,19 +103,8 @@ export default function BirthdaysTab() {
         }
     }
 
-    // 17/12/2026 (direzione): stesso formato dei Codici Sconto, DR7-XXXX-XXXX. I vecchi BDAY-* restano validi.
-    function generateDiscountCode(): string {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-        let code = 'DR7-'
-        for (let i = 0; i < 4; i++) {
-            code += chars.charAt(Math.floor(Math.random() * chars.length))
-        }
-        code += '-'
-        for (let i = 0; i < 4; i++) {
-            code += chars.charAt(Math.floor(Math.random() * chars.length))
-        }
-        return code
-    }
+    // 18/12/2026 (direzione): solo cifre, senza trattini. I vecchi BDAY-* e DR7-* restano validi.
+    const generateDiscountCode = (): string => codiceNumerico(8)
 
     // Genera DUE codici (Supercar €100 + Lavaggio €10) salvati nella tabella
     // unica `discount_codes` — la stessa che il sito interroga via
@@ -131,7 +121,7 @@ export default function BirthdaysTab() {
                     .maybeSingle()
                 if (!existing) return candidate
             }
-            return generateDiscountCode() + '-' + Date.now().toString(36).toUpperCase()
+            return codiceNumerico(12)
         }
 
         const supercarCode = await ensureUnique()

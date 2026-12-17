@@ -1,4 +1,5 @@
 import { getCorsOrigin } from './cors-headers'
+import { codiceNumerico } from '../../src/utils/codiceNumerico';
 import { Handler } from '@netlify/functions';
 import { createClient } from '@supabase/supabase-js';
 
@@ -14,15 +15,8 @@ const MILESTONE_INTERVAL = 10;
 const QUALIFYING_TOPUP_CENTS = 10000; // €100 minimum
 const BUONO_VALIDITY_DAYS = 365;
 
-const CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-function generateBuonoCode(): string {
-  let code = 'BUONO-';
-  for (let i = 0; i < 8; i++) {
-    if (i === 4) code += '-';
-    code += CHARSET[Math.floor(Math.random() * CHARSET.length)];
-  }
-  return code;
-}
+// 18/12/2026 (direzione): buoni del wallet solo in cifre, senza trattini. I vecchi BUONO-* restano validi.
+const generateBuonoCode = (): string => codiceNumerico(8);
 
 async function createBuonoSconto(participantId: string, amountCents: number, reason: 'registration' | 'friend_topup' | 'milestone') {
   const expiresAt = new Date();
