@@ -14,28 +14,34 @@ import { scaricaAuditTrailPdf } from '../../../utils/scaricaAuditTrailPdf'
 import { apriAuditFirma } from '../../../utils/apriAuditFirma'
 import PulsanteSicurezzaFirma from './SicurezzaFirma'
 import PosizionaFirme, { type PosizioneFirma } from './PosizionaFirme'
+import MioTimbro, { caricaMioTimbro } from './MioTimbro'
 import { PDFDocument } from 'pdf-lib'
 
 // 11/12/2026 (direzione): timbro DR7 (logo, sede, P.IVA) che lo staff posiziona
 // come una firma. Proporzioni dell'immagine public/timbro-dr7.png (505 x 315).
 const TIMBRO_DR7 = { url: '/timbro-dr7.png', w: 100, h: 62.4 }
 
-/** Stampa il timbro DR7 nei punti scelti e ricarica il PDF: ritorna il nuovo URL. */
-async function pdfConTimbro(urlPdf: string, posizioni: PosizioneFirma[], nomeFile: string): Promise<string> {
-  const [pdfBytes, pngBytes] = await Promise.all([
+interface Timbro { url: string; w: number; h: number }
+
+/** Stampa i timbri (DR7 e personale) nei punti scelti e ricarica il PDF: ritorna il nuovo URL. */
+async function pdfConTimbri(urlPdf: string, timbri: { timbro: Timbro; posizioni: PosizioneFirma[] }[], nomeFile: string): Promise<string> {
+  const usati = timbri.filter(t => t.posizioni.length)
+  const [pdfBytes, ...immagini] = await Promise.all([
     fetch(urlPdf).then(r => { if (!r.ok) throw new Error('PDF non leggibile'); return r.arrayBuffer() }),
-    fetch(TIMBRO_DR7.url).then(r => { if (!r.ok) throw new Error('timbro non trovato'); return r.arrayBuffer() }),
+    ...usati.map(({ timbro }) => fetch(timbro.url).then(r => { if (!r.ok) throw new Error('timbro non trovato'); return r.arrayBuffer() })),
   ])
   const doc = await PDFDocument.load(pdfBytes)
-  const img = await doc.embedPng(pngBytes)
   const pagine = doc.getPages()
-  for (const pos of posizioni) {
-    const pg = pagine[pos.pagina - 1]
-    if (!pg) continue
-    const { width, height } = pg.getSize()
-    const scala = pos.scala || 1
-    const w = TIMBRO_DR7.w * scala, h = TIMBRO_DR7.h * scala
-    pg.drawImage(img, { x: pos.x * width, y: height - pos.y * height - h, width: w, height: h })
+  for (const [i, { timbro, posizioni }] of usati.entries()) {
+    const img = await doc.embedPng(immagini[i])
+    for (const pos of posizioni) {
+      const pg = pagine[pos.pagina - 1]
+      if (!pg) continue
+      const { width, height } = pg.getSize()
+      const scala = pos.scala || 1
+      const w = timbro.w * scala, h = timbro.h * scala
+      pg.drawImage(img, { x: pos.x * width, y: height - pos.y * height - h, width: w, height: h })
+    }
   }
   const out = await doc.save()
   let bin = ''
@@ -141,6 +147,18 @@ function DocumentiSubTab() {
   // Firma" solo dopo "Salva posizioni".
   const [posizioniSalvate, setPosizioniSalvate] = useState(false)
   const [timbroPosizioni, setTimbroPosizioni] = useState<PosizioneFirma[]>([])
+  // 17/12/2026 (direzione): oltre al timbro DR7, ognuno puo' mettere il proprio.
+  const [mioTimbro, setMioTimbro] = useState<Timbro | null>(null)
+  const [mioTimbroPosizioni, setMioTimbroPosizioni] = useState<PosizioneFirma[]>([])
+  const [mostraMioTimbro, setMostraMioTimbro] = useState(false)
+  const usaMioTimbro = (t: { dataUrl: string; w: number; h: number } | null) => {
+    // Sul foglio sta in 100 x 80 punti, con le sue proporzioni.
+    const k = t ? Math.min(100 / t.w, 80 / t.h) : 1
+    setMioTimbro(t && { url: t.dataUrl, w: t.w * k, h: t.h * k })
+  }
+  useEffect(() => {
+    caricaMioTimbro().then(t => usaMioTimbro(t?.pronto || null)).catch(e => console.warn('[Trustera] timbro personale non caricato:', e))
+  }, [])
 
   // Customer search
   const [customerSearch, setCustomerSearch] = useState('')
@@ -472,6 +490,7 @@ function DocumentiSubTab() {
       // PDF nuovo: le posizioni della firma valevano per quello vecchio.
       setFormData(prev => ({ ...prev, signers: prev.signers.map(sg => ({ ...sg, posizioni: [] })) }))
       setTimbroPosizioni([])
+      setMioTimbroPosizioni([])
       setPosizioniSalvate(false)
 
       if (!formData.documentName) {
@@ -508,14 +527,17 @@ function DocumentiSubTab() {
     }
 
     setSending(true)
-    // Timbro DR7: si stampa sul PDF prima dell'invio, cosi' tutti i firmatari lo vedono.
+    // Timbri: si stampano sul PDF prima dell'invio, cosi' tutti i firmatari li vedono.
     let urlDaFirmare = uploadedUrl
-    if (timbroPosizioni.length) {
+    if (timbroPosizioni.length || (mioTimbro && mioTimbroPosizioni.length)) {
       try {
-        urlDaFirmare = await pdfConTimbro(uploadedUrl, timbroPosizioni, uploadedFileName || formData.documentName || 'documento')
+        urlDaFirmare = await pdfConTimbri(uploadedUrl, [
+          { timbro: TIMBRO_DR7, posizioni: timbroPosizioni },
+          ...(mioTimbro ? [{ timbro: mioTimbro, posizioni: mioTimbroPosizioni }] : []),
+        ], uploadedFileName || formData.documentName || 'documento')
       } catch (e) {
         setSending(false)
-        toast.error('Timbro DR7 non applicato: ' + ((e as Error).message || '') + '. Documento NON inviato.')
+        toast.error('Timbro non applicato: ' + ((e as Error).message || '') + '. Documento NON inviato.')
         return
       }
     }
@@ -1023,16 +1045,37 @@ function DocumentiSubTab() {
 
           {/* 14/10/2026: prima "Posiziona firma" (pulsante grande), poi, dopo
               "Salva posizioni", lo stesso pulsante diventa "Invia per Firma". */}
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <button type="button" onClick={() => setMostraMioTimbro(true)} className="px-4 py-2 rounded-full border border-theme-border font-semibold text-theme-text-primary hover:bg-theme-bg-hover">
+              {mioTimbro ? 'Il mio timbro' : '+ Aggiungi il mio timbro'}
+            </button>
+            {mioTimbro && <span className="text-theme-text-muted">Pronto: si mette sul documento da "Posiziona firma".</span>}
+          </div>
+          {mostraMioTimbro && (
+            <MioTimbro
+              onChiudi={() => setMostraMioTimbro(false)}
+              onSalvato={t => {
+                usaMioTimbro(t)
+                // Timbro diverso = misure diverse: le posizioni di prima non valgono piu'.
+                setMioTimbroPosizioni([])
+                setMostraMioTimbro(false)
+                toast.success(t ? 'Timbro salvato' : 'Timbro tolto')
+              }}
+            />
+          )}
+
           {showPosiziona && uploadedUrl && (
             <PosizionaFirme
               url={uploadedUrl}
               firmatari={[
                 ...formData.signers.map(sg => ({ nome: sg.name, posizioni: sg.posizioni || [] })),
                 { nome: 'Timbro DR7', posizioni: timbroPosizioni, dim: { w: TIMBRO_DR7.w, h: TIMBRO_DR7.h }, immagine: TIMBRO_DR7.url },
+                ...(mioTimbro ? [{ nome: 'Il mio timbro', posizioni: mioTimbroPosizioni, dim: { w: mioTimbro.w, h: mioTimbro.h }, immagine: mioTimbro.url }] : []),
               ]}
               onChiudi={() => setShowPosiziona(false)}
               onSalva={posizioni => {
                 setTimbroPosizioni(posizioni[formData.signers.length] || [])
+                setMioTimbroPosizioni(posizioni[formData.signers.length + 1] || [])
                 setFormData(prev => ({ ...prev, signers: prev.signers.map((sg, i) => ({ ...sg, posizioni: posizioni[i] || [] })) }))
                 setPosizioniSalvate(true)
                 setShowPosiziona(false)
@@ -1045,6 +1088,7 @@ function DocumentiSubTab() {
               <span>
                 Firme posizionate: {formData.signers.map((sg, i) => `${sg.name || `Firmatario ${i + 1}`} (${sg.posizioni?.length || 0})`).join(' · ')}
                 {timbroPosizioni.length > 0 && ` · Timbro DR7 (${timbroPosizioni.length})`}
+                {mioTimbroPosizioni.length > 0 && ` · Il mio timbro (${mioTimbroPosizioni.length})`}
               </span>
               <button type="button" onClick={() => setShowPosiziona(true)} className="text-dr7-gold hover:underline">
                 Modifica posizioni
