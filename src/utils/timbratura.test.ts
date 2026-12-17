@@ -9,11 +9,16 @@ vi.mock('../supabaseClient', () => ({
     },
 }))
 
-import { statoTimbratura, timbra, timbraturePossibili } from './timbratura'
+import { puoCorreggereOrari, statoTimbratura, timbra, timbraturePossibili } from './timbratura'
 
 const possibili = (...tipi: string[]) => timbraturePossibili(statoTimbratura(tipi))
 
 describe('timbratura', () => {
+    it('corregge a mano solo la direzione', () => {
+        expect(['valerio@dr7.app', 'Ilenia@dr7.app', 'ophe@dr7.app'].every(puoCorreggereOrari)).toBe(true)
+        expect(['davide@dr7.app', 'salvatore@dr7.app', 'michelecollu@dr7.app', '', null].some(puoCorreggereOrari)).toBe(false)
+    })
+
     it('accende solo i pulsanti possibili, per tutta la giornata', () => {
         expect(possibili()).toEqual(['entrata'])
         expect(possibili('entrata')).toEqual(['pausa_inizio', 'uscita'])

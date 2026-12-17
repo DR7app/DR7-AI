@@ -13,6 +13,7 @@ import {
 import { useAdminRole } from '../../../hooks/useAdminRole'
 import {
     ETICHETTA_TIMBRATURA,
+    puoCorreggereOrari,
     statoTimbratura,
     timbra,
     timbraturePossibili,
@@ -119,8 +120,8 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
     const submitLockRef = useRef(false)
-    const { hasRole } = useAdminRole()
-    const puoCorreggere = hasRole('direzione') || hasRole('developer')
+    const { adminEmail } = useAdminRole()
+    const puoCorreggere = puoCorreggereOrari(adminEmail)
     const [aMano, setAMano] = useState(false)
     const modificaAMano = puoCorreggere && aMano
     const [timbrature, setTimbrature] = useState<{ id: string; tipo: string; timestamp: string }[]>([])

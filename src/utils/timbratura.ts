@@ -6,6 +6,16 @@ import { supabase } from '../supabaseClient'
  * `timbra` (migrazione 20261217_timbratura_pulsanti.sql): qui servono solo ad
  * accendere i pulsanti giusti.
  */
+/**
+ * Chi puo' correggere gli orari a mano: solo questi account, non i tag di ruolo
+ * (role:direzione lo avevano anche altri). Stesso elenco di
+ * public.dr7_corregge_orari() nel database, che e' il controllo vero.
+ */
+const CORREGGONO_ORARI = new Set(['valerio@dr7.app', 'ilenia@dr7.app', 'ophe@dr7.app'])
+export function puoCorreggereOrari(email: string | null | undefined): boolean {
+    return CORREGGONO_ORARI.has((email || '').trim().toLowerCase())
+}
+
 export type TipoTimbratura = 'entrata' | 'pausa_inizio' | 'pausa_fine' | 'uscita'
 
 export type StatoTimbratura = 'fuori' | 'lavoro' | 'pausa' | 'uscito'
