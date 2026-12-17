@@ -485,7 +485,8 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
                             {!modificaAMano && (
                                 <>
                                     <div className="grid grid-cols-2 gap-3">
-                                        {(Object.keys(ETICHETTA_TIMBRATURA) as TipoTimbratura[]).map(tipo => {
+                                        {/* Sopra Entrata e Uscita, sotto inizio e fine pausa (direzione). */}
+                                        {(['entrata', 'uscita', 'pausa_inizio', 'pausa_fine'] as TipoTimbratura[]).map(tipo => {
                                             const attivo = possibili.includes(tipo)
                                             return (
                                                 <button
