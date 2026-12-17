@@ -155,15 +155,17 @@ export type RuoloFirma = 'locatore' | '1_guidatore' | '2_guidatore' | 'fideiusso
 
 const COL3 = [31.2, 210.8, 390.5] // riquadri larghi 173,6
 const COL5 = [31.2, 139.0, 246.7, 354.5, 462.3] // riquadri larghi 101,8
-const contratto = (i: number): PostoFirma => ({ p: 8, x: COL3[i % 3] + 21.8, y: i < 3 ? 660 : 590, s: 1 })
+// 17/12/2026: il sigillo non ha piu' lo sfondo bianco, quindi poggia SOPRA la riga
+// puntinata del riquadro (prima la copriva).
+const contratto = (i: number): PostoFirma => ({ p: 8, x: COL3[i % 3] + 21.8, y: i < 3 ? 665 : 595, s: 1 })
 /** Le tre sottoscrizioni di pagina 8: contratto, clausole (artt. 1341-1342), informative. */
 const firmatario = (riquadro: number, colonna: number): PostoFirma[] => [
   contratto(riquadro),
-  { p: 8, x: COL5[colonna] + 2.8, y: 341, s: 0.74 },
-  { p: 8, x: COL5[colonna] + 11.9, y: 252.5, s: 0.6 },
+  { p: 8, x: COL5[colonna] + 2.8, y: 346.6, s: 0.74 },
+  { p: 8, x: COL5[colonna] + 18.4, y: 259.5, s: 0.5 },
 ]
-const allegatoD = (i: number): PostoFirma => ({ p: 10, x: COL3[i] + 33.5, y: 159, s: 0.82 })
-const allegatoC = (i: number): PostoFirma => ({ p: 10, x: [31.2, 300.6][i] + 76.5, y: 423, s: 0.85 })
+const allegatoD = (i: number): PostoFirma => ({ p: 10, x: COL3[i] + 41.3, y: 166, s: 0.7 })
+const allegatoC = (i: number): PostoFirma => ({ p: 10, x: [31.2, 300.6][i] + 76.5, y: 430.5, s: 0.85 })
 
 /**
  * Dove firma ciascuno. `proprietario` = chi firma come Concedente nell'Allegato
