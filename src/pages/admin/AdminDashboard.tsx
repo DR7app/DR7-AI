@@ -535,7 +535,12 @@ export default function AdminDashboard() {
   // l'elemento UI corrispondente sparisce per QUELL'operatore. Non
   // toccano gli altri utenti perché si leggono direttamente da
   // permissions[] (no bypass direzione/developer/`*`).
-  const isHidden = (key: 'miei-orari' | 'allarmi' | 'richieste-no-cauzione') =>
+  // 17/12/2026 (direzione): "I miei orari" NON si nasconde piu' cosi'. Serve a
+  // timbrare e lo devono vedere tutti gli operatori; `hide:miei-orari` era
+  // finito per errore su direzione e interni (wildcard espanso, 20/08) e non
+  // c'era piu' una casella per toglierlo. I collaboratori esterni restano
+  // esclusi da isCollaboratore.
+  const isHidden = (key: 'allarmi' | 'richieste-no-cauzione') =>
     Array.isArray(permissions) && permissions.includes(`hide:${key}`)
 
   async function handleSignOut() {
@@ -1291,7 +1296,7 @@ export default function AdminDashboard() {
               </svg>
               <span className="hidden sm:inline">Calendario Giornaliero</span>
             </button>
-            {!isCollaboratore && !isHidden('miei-orari') && (
+            {!isCollaboratore && (
               <button
                 onClick={() => setShowMyOrari(true)}
                 title="I miei orari — timbra entrata, pause e uscita"
@@ -1490,14 +1495,12 @@ export default function AdminDashboard() {
                         <div className="text-[10px] text-theme-text-muted mt-0.5">{adminRole === 'superadmin' ? 'Super Admin' : 'Admin'}</div>
                       </div>
                     </div>
-                    {/* I miei orari — quick access to the operator's own
-                        Rilevazione Orari tab. Nascosto per collaboratori
-                        (heuristic) o quando admin imposta `hide:miei-orari`
-                        sul row dell'operatore. */}
-                    {!isCollaboratore && !isHidden('miei-orari') && (
+                    {/* I miei orari — apre i pulsanti per timbrare (17/12/2026).
+                        Nascosto solo ai collaboratori esterni (heuristic). */}
+                    {!isCollaboratore && (
                       <>
                         <button
-                          onClick={() => { setUserMenuOpen(false); setActiveTab('rilevazione-orari') }}
+                          onClick={() => { setUserMenuOpen(false); setShowMyOrari(true) }}
                           className="w-full text-left px-3 py-3 hover:bg-theme-bg-tertiary text-theme-text-primary flex items-center gap-2 min-h-[44px]"
                         >
                           <svg className="w-4 h-4 text-dr7-gold shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
