@@ -1294,7 +1294,7 @@ export default function AdminDashboard() {
             {!isCollaboratore && !isHidden('miei-orari') && (
               <button
                 onClick={() => setShowMyOrari(true)}
-                title="I miei orari — inserisci/modifica i tuoi orari di oggi"
+                title="I miei orari — timbra entrata, pause e uscita"
                 className="flex items-center gap-2 px-4 py-2 rounded-full border border-dr7-gold/40 bg-dr7-gold/5 text-dr7-gold text-[13px] font-semibold hover:bg-dr7-gold/10 active:scale-95 transition-all"
               >
                 <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">

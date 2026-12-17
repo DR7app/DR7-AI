@@ -10,6 +10,14 @@ import {
     PAUSA_NON_CONFIGURATA,
     type PausaObbligatoria,
 } from '../../../utils/pauseObbligatorie'
+import { useAdminRole } from '../../../hooks/useAdminRole'
+import {
+    ETICHETTA_TIMBRATURA,
+    statoTimbratura,
+    timbra,
+    timbraturePossibili,
+    type TipoTimbratura,
+} from '../../../utils/timbratura'
 
 const ROME_TZ = 'Europe/Rome'
 
@@ -84,7 +92,10 @@ function hhmmToISO(hhmm: string, dateStr: string): string | null {
 }
 
 /**
- * Modal "I miei orari" — l'admin connesso edita i propri orari del giorno.
+ * Modal "I miei orari" — l'operatore connesso timbra la giornata di oggi.
+ * 17/12/2026 (direzione): 4 pulsanti (Entrata, Inizio pausa, Fine pausa,
+ * Uscita) e l'ora la mette il server. I campi HH:MM restano solo alla
+ * direzione ("Correggi a mano"); la stessa regola e' nel database.
  * Auto-detect dell'operatore via user_id; se non e' registrato come operatore,
  * mostra un messaggio di guida.
  */
@@ -108,6 +119,15 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
     const submitLockRef = useRef(false)
+    const { hasRole } = useAdminRole()
+    const puoCorreggere = hasRole('direzione') || hasRole('developer')
+    const [aMano, setAMano] = useState(false)
+    const modificaAMano = puoCorreggere && aMano
+    const [timbrature, setTimbrature] = useState<{ id: string; tipo: string; timestamp: string }[]>([])
+    const [timbrando, setTimbrando] = useState<TipoTimbratura | null>(null)
+    const [confermaUscita, setConfermaUscita] = useState(false)
+    const stato = statoTimbratura(timbrature.map(t => t.tipo))
+    const possibili = timbraturePossibili(stato)
     // 2026-08-02 (#32): pausa obbligatoria da contratto. Prima questo modale —
     // che e' quello che gli operatori aprono ogni giorno da "I miei orari" —
     // non leggeva affatto pause_config: i campi pausa restavano vuoti e
@@ -221,13 +241,16 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
             }
             setMe(opRow as Operatore)
 
-            const { data: entries } = await supabase
+            const { data: entries, error: entriesErr } = await supabase
                 .from('timesheet_entries')
                 .select('id, tipo, timestamp')
                 .eq('operatore_id', opRow.id)
                 .eq('data', dataRef)
                 .order('timestamp', { ascending: true })
+            if (cancelled) return
+            if (entriesErr) toast.error('Timbrature di oggi non lette: ' + entriesErr.message)
             const list = (entries || []) as { id: string; tipo: string; timestamp: string }[]
+            setTimbrature(list)
 
             const e = list.find(x => x.tipo === 'entrata')
             if (e) setEntrata(isoToHHMM(e.timestamp))
@@ -301,8 +324,56 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
         }
     }
 
+    async function handleTimbra(tipo: TipoTimbratura) {
+        if (!me || submitLockRef.current) return
+        // L'uscita chiude la giornata: un tocco per sbaglio la corregge solo la direzione.
+        if (tipo === 'uscita' && !confermaUscita) { setConfermaUscita(true); return }
+        submitLockRef.current = true
+        setTimbrando(tipo)
+        try {
+            const ora = await timbra(tipo, me.id)
+            toast.success(`${ETICHETTA_TIMBRATURA[tipo]} timbrata alle ${isoToHHMM(ora)}`)
+            try { window.dispatchEvent(new CustomEvent('timesheet:saved')) } catch { /* noop */ }
+            onSaved?.()
+        } catch (err) {
+            toast.error('Timbratura non registrata: ' + (err instanceof Error ? err.message : String(err)))
+        } finally {
+            submitLockRef.current = false
+            setTimbrando(null)
+            setConfermaUscita(false)
+            // Si rilegge sempre: i pulsanti seguono quello che c'e' nel database.
+            setReloadKey(k => k + 1)
+        }
+    }
+
+    async function salvaNota(operatoreId: string) {
+        const { error } = note.trim()
+            ? await supabase.from('timesheet_day_notes')
+                .upsert({ operatore_id: operatoreId, data: dataRef, nota: note.trim() }, { onConflict: 'operatore_id,data' })
+            : await supabase.from('timesheet_day_notes')
+                .delete()
+                .eq('operatore_id', operatoreId)
+                .eq('data', dataRef)
+        return error
+    }
+
+    async function handleSalvaNota() {
+        if (!me || submitLockRef.current) return
+        submitLockRef.current = true
+        setSaving(true)
+        try {
+            const error = await salvaNota(me.id)
+            if (error) toast.error('Nota non salvata: ' + error.message)
+            else toast.success('Nota salvata')
+        } finally {
+            submitLockRef.current = false
+            setSaving(false)
+        }
+    }
+
     async function handleSave() {
         if (!me) return
+        if (!modificaAMano) return
         if (submitLockRef.current) return
         submitLockRef.current = true
         setSaving(true)
@@ -346,15 +417,7 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
                 if (insErr) throw insErr
             }
 
-            if (note.trim()) {
-                await supabase.from('timesheet_day_notes')
-                    .upsert({ operatore_id: me.id, data: dataRef, nota: note.trim() }, { onConflict: 'operatore_id,data' })
-            } else {
-                await supabase.from('timesheet_day_notes')
-                    .delete()
-                    .eq('operatore_id', me.id)
-                    .eq('data', dataRef)
-            }
+            await salvaNota(me.id)
 
             toast.success('Orari salvati')
             // Notifica i report aperti (es. Operatori dashboard) di ricaricarsi
@@ -418,6 +481,61 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
                     <>
                         <p className="text-sm text-theme-text-secondary mb-4">{me.nome} {me.cognome || ''}</p>
                         <div className="space-y-4">
+                            {!modificaAMano && (
+                                <>
+                                    <div className="grid grid-cols-2 gap-3">
+                                        {(Object.keys(ETICHETTA_TIMBRATURA) as TipoTimbratura[]).map(tipo => {
+                                            const attivo = possibili.includes(tipo)
+                                            return (
+                                                <button
+                                                    key={tipo}
+                                                    type="button"
+                                                    onClick={() => handleTimbra(tipo)}
+                                                    disabled={!attivo || timbrando !== null}
+                                                    className={`min-h-[72px] rounded-xl border px-3 py-3 text-base font-semibold transition-colors disabled:cursor-not-allowed ${attivo
+                                                        ? 'bg-dr7-gold border-dr7-gold text-white hover:bg-dr7-gold/90 disabled:opacity-60'
+                                                        : 'bg-theme-bg-tertiary border-theme-border text-theme-text-muted opacity-50'}`}
+                                                >
+                                                    {timbrando === tipo ? 'Timbratura…'
+                                                        : tipo === 'uscita' && confermaUscita && attivo ? 'Conferma uscita'
+                                                        : ETICHETTA_TIMBRATURA[tipo]}
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                    <p className="text-xs text-theme-text-muted">
+                                        {confermaUscita ? 'Dopo l\'uscita la giornata è chiusa: tocca di nuovo per confermare.'
+                                            : stato === 'fuori' ? 'Non hai ancora timbrato l\'entrata di oggi.'
+                                            : stato === 'lavoro' ? 'Sei in servizio.'
+                                            : stato === 'pausa' ? 'Sei in pausa.'
+                                            : 'Giornata chiusa.'}
+                                        {' '}L'ora viene registrata dal sistema. Per correggere un errore rivolgiti alla direzione.
+                                    </p>
+                                    {timbrature.length > 0 && (
+                                        <div className="rounded-lg border border-theme-border divide-y divide-theme-border">
+                                            {timbrature.map(t => (
+                                                <div key={t.id} className="flex justify-between px-3 py-2 text-sm">
+                                                    <span className="text-theme-text-secondary">{ETICHETTA_TIMBRATURA[t.tipo as TipoTimbratura] || t.tipo}</span>
+                                                    <span className="font-mono tabular-nums text-theme-text-primary">{isoToHHMM(t.timestamp)}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                    {pausaObbl.vale && (
+                                        <div className="rounded border border-amber-300 dark:border-amber-800 bg-amber-100 dark:bg-amber-900/30 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-100">
+                                            Pausa da contratto: <strong>{pausaObbl.fasce.map(f => `${f.da}–${f.a}`).join(', ')}</strong>
+                                            {pausaObbl.pagata ? ', pagata: non viene scalata dalle ore.' : ', già contata in automatico. Se timbri una pausa in quella fascia vale quella timbrata.'}
+                                        </div>
+                                    )}
+                                </>
+                            )}
+                            {puoCorreggere && (
+                                <button type="button" onClick={() => { setAMano(v => !v); setConfermaUscita(false) }}
+                                    className="text-xs underline text-theme-text-secondary hover:text-theme-text-primary">
+                                    {modificaAMano ? 'Torna ai pulsanti' : 'Correggi a mano (solo direzione)'}
+                                </button>
+                            )}
+                            {modificaAMano && (<>
                             <div className="grid grid-cols-2 gap-3">
                                 <label className="block">
                                     <span className="text-xs text-theme-text-secondary">Entrata</span>
@@ -513,6 +631,8 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
                                 </div>
                             </div>
 
+                            </>)}
+
                             <label className="block">
                                 <span className="text-xs text-theme-text-secondary">Note (opzionale)</span>
                                 <textarea value={note} onChange={e => setNote(e.target.value)}
@@ -521,6 +641,7 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
                             </label>
 
                             {/* Riepilogo live: aggiornato man mano che digiti gli orari */}
+                            {(modificaAMano || stato === 'uscito') && (
                             <div className="bg-theme-bg-tertiary rounded-lg border border-theme-border p-3 grid grid-cols-3 gap-2 text-center">
                                 <div>
                                     <div className="text-[10px] text-theme-text-muted uppercase tracking-wider">Lavoro netto</div>
@@ -541,6 +662,7 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
                                     <div className="text-[10px] text-theme-text-muted">{liveLordoMin} min</div>
                                 </div>
                             </div>
+                            )}
                         </div>
                     </>
                 )}
@@ -553,8 +675,8 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
                 >
                     <Button variant="secondary" onClick={onClose} disabled={saving}>Chiudi</Button>
                     {me && (
-                        <Button onClick={handleSave} disabled={loading || saving}>
-                            {saving ? 'Salvataggio…' : 'Salva orari'}
+                        <Button onClick={modificaAMano ? handleSave : handleSalvaNota} disabled={loading || saving || timbrando !== null}>
+                            {saving ? 'Salvataggio…' : modificaAMano ? 'Salva orari' : 'Salva nota'}
                         </Button>
                     )}
                 </div>

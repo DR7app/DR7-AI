@@ -120,6 +120,10 @@ export default function OperatorProfileModal({
     // MyDayEditorModal pre-loaded with that date. Reuses the editor from
     // RilevazioneOrariTab — single source of truth for timesheet CRUD.
     const [editingDay, setEditingDay] = useState<string | null>(null)
+    // 17/12/2026 (direzione): gli orari li corregge solo la direzione. Gli
+    // operatori timbrano coi pulsanti; il database rifiuta comunque le altre scritture.
+    const { hasRole: haRuolo } = useAdminRole()
+    const puoCorreggereOrari = haRuolo('direzione') || haRuolo('developer')
     // 2026-05-22: target ore letto dal contratto, RISPETTANDO la granularita'
     // entrata dall'admin. Niente "daily fake da weekly". Cioe':
     //  - se daily non inserito + weekly = 47, NON mostriamo 9.4h/giorno
@@ -437,7 +441,7 @@ export default function OperatorProfileModal({
                 <div className="px-4 sm:px-6 pb-6">
                     <div className="mb-2 sm:mb-3 flex items-baseline justify-between gap-3">
                         <h3 className="text-sm font-semibold text-theme-text-primary">Dettaglio per giornata</h3>
-                        <button
+                        {puoCorreggereOrari && <button
                             type="button"
                             onClick={() => {
                                 // Aggiungi giornata: chiede una data al volo (default
@@ -461,27 +465,27 @@ export default function OperatorProfileModal({
                             className="text-xs px-3 py-1.5 rounded-full bg-dr7-gold text-black font-semibold hover:opacity-90"
                         >
                             + Aggiungi giornata
-                        </button>
+                        </button>}
                     </div>
                     {loading ? (
                         <ScheletroRiquadro className="h-40 w-full" />
                     ) : days.filter(d => d.entrata || d.uscita || d.pauseWindows.length > 0).length === 0 ? (
                         <p className="text-xs text-theme-text-muted italic py-8 text-center">
-                            Nessuna attività registrata nel periodo. Usa "+ Aggiungi giornata" per inserire manualmente.
+                            Nessuna attività registrata nel periodo.{puoCorreggereOrari && ' Usa "+ Aggiungi giornata" per inserire manualmente.'}
                         </p>
                     ) : (
                         <div className="space-y-2">
                             {days.filter(d => d.entrata || d.uscita || d.pauseWindows.length > 0).reverse().map(d => (
                                 <div
                                     key={d.data}
-                                    onClick={() => setEditingDay(d.data)}
-                                    className="bg-theme-bg-tertiary/30 border border-theme-border rounded-lg p-3 cursor-pointer hover:border-dr7-gold/50 hover:bg-theme-bg-tertiary/50 transition-colors"
-                                    title="Click per modificare la giornata"
+                                    onClick={puoCorreggereOrari ? () => setEditingDay(d.data) : undefined}
+                                    className={`bg-theme-bg-tertiary/30 border border-theme-border rounded-lg p-3 ${puoCorreggereOrari ? 'cursor-pointer hover:border-dr7-gold/50 hover:bg-theme-bg-tertiary/50 transition-colors' : ''}`}
+                                    title={puoCorreggereOrari ? 'Click per modificare la giornata' : undefined}
                                 >
                                     <div className="mb-2 flex items-baseline justify-between gap-3">
                                         <div className="text-sm font-semibold text-theme-text-primary flex items-center gap-2">
                                             {fmtGiorno(d.data)}
-                                            <span className="text-[10px] font-normal text-dr7-gold/70">modifica</span>
+                                            {puoCorreggereOrari && <span className="text-[10px] font-normal text-dr7-gold/70">modifica</span>}
                                         </div>
                                         <div className="text-right">
                                             <div className="text-sm font-semibold text-emerald-400 leading-tight">{fmtMin(d.minutiLavorati)}</div>
@@ -514,7 +518,7 @@ export default function OperatorProfileModal({
                     RilevazioneOrariTab (single source of truth for
                     timesheet_entries CRUD). On save, refresh the days
                     so the totale and Calcola Paga update immediately. */}
-                {editingDay && (
+                {editingDay && puoCorreggereOrari && (
                     <MyDayEditorModal
                         operatore={{ id: operatore.id, nome: operatore.nome, cognome: operatore.cognome }}
                         data={editingDay}
