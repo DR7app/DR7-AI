@@ -11,10 +11,10 @@ const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const GREEN_API_INSTANCE_ID = process.env.GREEN_API_INSTANCE_ID;
 const GREEN_API_TOKEN = process.env.GREEN_API_TOKEN;
 
-// Generate unique discount code
+// 17/12/2026 (direzione): stesso formato dei Codici Sconto, DR7-XXXX-XXXX. I vecchi BDAY-* restano validi.
 function generateDiscountCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Excluded confusing chars: I, O, 0, 1
-  let code = 'BDAY-';
+  let code = 'DR7-';
   for (let i = 0; i < 4; i++) {
     code += chars.charAt(Math.floor(Math.random() * chars.length));
   }

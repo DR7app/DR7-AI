@@ -102,10 +102,10 @@ export default function BirthdaysTab() {
         }
     }
 
-    // Generate unique discount code
+    // 17/12/2026 (direzione): stesso formato dei Codici Sconto, DR7-XXXX-XXXX. I vecchi BDAY-* restano validi.
     function generateDiscountCode(): string {
         const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-        let code = 'BDAY-'
+        let code = 'DR7-'
         for (let i = 0; i < 4; i++) {
             code += chars.charAt(Math.floor(Math.random() * chars.length))
         }
@@ -968,7 +968,7 @@ export default function BirthdaysTab() {
                         </li>
                     </ul>
                     <p className="mt-3 text-[10px] text-theme-text-muted italic">
-                        Saranno disponibili quando i codici BDAY-* saranno tracciati.
+                        Saranno disponibili quando i codici compleanno saranno tracciati.
                     </p>
                 </div>
 
