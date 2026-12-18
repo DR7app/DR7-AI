@@ -8,6 +8,7 @@ import { langFromPhone, nellaLinguaDelTelefono } from './utils/i18n'
 import { loadBusinessConfig } from './utils/businessConfig'
 import { normalizzaInvioContratto, istanteInvioContratto, scadenzaLinkFirma } from '../../src/utils/invioContratto'
 import { isPrenotazioneTour } from '../../src/utils/prenotazioneTour'
+import { segnaMittente } from './utils/mittenteFirma'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY!
@@ -608,6 +609,9 @@ export const handler: Handler = async (event) => {
                 results.push({ name: signer.name, role: signer.role, sent: false })
                 continue
             }
+
+            // 18/12/2026: chi ha inviato (cartella Inviati). Mai bloccante.
+            await segnaMittente(supabase, event.headers, sigRequest.id)
 
             // Log audit
             await supabase.from('signature_audit_trail').insert({

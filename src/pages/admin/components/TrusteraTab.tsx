@@ -58,6 +58,19 @@ async function pdfConTimbri(urlPdf: string, timbri: { timbro: Timbro; posizioni:
 
 type SubTab = 'documenti' | 'marketing'
 
+/** Contratto generato e mai inviato in firma (cartella Bozza, 18/12/2026). */
+interface ContrattoBozza {
+  id: string
+  contract_number: string | null
+  customer_name: string | null
+  customer_phone: string | null
+  customer_tax_code: string | null
+  vehicle_name: string | null
+  created_at: string
+  pdf_url: string | null
+  booking_id: string | null
+}
+
 interface SignatureRequest {
   id: string
   contract_id: string | null
@@ -203,14 +216,33 @@ function DocumentiSubTab() {
   const primoCaricamentoRef = useRef(true)
   // 17/12/2026 (direzione): "Non firmati" e "Firmati" cercano su TUTTE le
   // richieste e non solo sulle ultime 100.
-  type FiltroFirma = 'tutti' | 'non_firmati' | 'firmati'
+  // 18/12/2026 (direzione): cartelle come su dr7trust.com. Bozza, Inviati,
+  // Firmati da me e Cestino servono la migrazione 20261218_cartelle_firme:
+  // finche' non c'e' restano Tutti / Non firmati / Firmati e l'eliminazione
+  // e' quella di prima.
+  type FiltroFirma = 'tutti' | 'non_firmati' | 'firmati' | 'bozza' | 'inviati' | 'firmati_da_me' | 'cestino'
+  const [cartelleAttive, setCartelleAttive] = useState(false)
+  const cartelleAttiveRef = useRef(false)
+  const mioEmailRef = useRef('')
+  const [bozze, setBozze] = useState<ContrattoBozza[]>([])
   const [filtroFirma, setFiltroFirma] = useState<FiltroFirma>('tutti')
   const [totaleFiltro, setTotaleFiltro] = useState(0)
   const filtroFirmaRef = useRef<FiltroFirma>('tutti')
   const caricamentoRef = useRef(0)
 
   useEffect(() => {
-    loadRequests()
+    void (async () => {
+      const [richieste, cartella, utente] = await Promise.all([
+        supabase.from('signature_requests').select('cestino_at, inviato_da_email').limit(1),
+        supabase.from('contratti_cartella').select('contract_id').limit(1),
+        supabase.auth.getUser(),
+      ])
+      mioEmailRef.current = (utente.data?.user?.email || '').trim().toLowerCase()
+      const attive = !richieste.error && !cartella.error
+      cartelleAttiveRef.current = attive
+      setCartelleAttive(attive)
+      loadRequests()
+    })()
   }, [])
 
   function cambiaFiltro(filtro: FiltroFirma) {
@@ -241,6 +273,11 @@ function DocumentiSubTab() {
       // Superate e annullate non aspettano nessuna firma: restano fuori.
       if (nonFirmati) q = q.in('status', ['pending', 'otp_sent', 'otp_verified', 'expired'])
       if (filtro === 'firmati') q = q.eq('status', 'signed')
+      if (cartelleAttiveRef.current) {
+        q = filtro === 'cestino' ? q.not('cestino_at', 'is', null) : q.is('cestino_at', null)
+        if (filtro === 'inviati') q = q.eq('inviato_da_email', mioEmailRef.current || '-')
+        if (filtro === 'firmati_da_me') q = q.ilike('signer_email', (mioEmailRef.current || '-').replace(/[%_\\]/g, '\\$&')).eq('status', 'signed')
+      }
       const { data, error } = await q
         .order('created_at', { ascending: false })
         .range(da, da + 999)
@@ -264,6 +301,43 @@ function DocumentiSubTab() {
     return { data: nonFirmati ? trovate : trovate.slice(0, 100), error: null }
   }
 
+  /** Bozza: contratti generati e mai inviati in firma (prenotazioni annullate escluse). */
+  async function caricaBozze(testo: string): Promise<ContrattoBozza[]> {
+    const { data, error } = await supabase
+      .from('contracts')
+      .select('id, contract_number, customer_name, customer_phone, customer_tax_code, vehicle_name, created_at, pdf_url, booking_id, cartella:contratti_cartella!inner(stato_firma, cestino_at), prenotazione:bookings(status, vehicle_plate)')
+      .eq('cartella.stato_firma', 'bozza')
+      .is('cartella.cestino_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1000)
+    if (error) throw error
+    const righe = (data || []) as unknown as Array<ContrattoBozza & { prenotazione: { status: string | null; vehicle_plate: string | null } | null }>
+    const trovate = righe.filter(c =>
+      !['cancelled', 'annullata'].includes(String(c.prenotazione?.status || '').toLowerCase())
+      && (testo.length < 2 || corrispondeRicerca(testo, [c.contract_number, c.customer_name, c.customer_phone, c.customer_tax_code, c.vehicle_name, c.prenotazione?.vehicle_plate])))
+    if (filtroFirmaRef.current === 'bozza') setTotaleFiltro(trovate.length)
+    return trovate.slice(0, 100)
+  }
+
+  async function inviaBozza(c: ContrattoBozza) {
+    setSendingId(c.id)
+    try {
+      const res = await fetch('/.netlify/functions/signature-init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contractId: c.id, bookingId: c.booking_id, immediato: true }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Errore nell\'invio')
+      toast.success(data.message || `Contratto ${c.contract_number} inviato in firma`)
+      loadRequests({ silenzioso: true })
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSendingId(null)
+    }
+  }
+
   async function loadRequests(opzioni: { silenzioso?: boolean } = {}) {
     // Senza silenzioso la pagina torna allo scheletro e il campo di ricerca
     // perderebbe il focus a ogni lettera.
@@ -272,11 +346,20 @@ function DocumentiSubTab() {
     try {
       const testo = ricercaRef.current.trim()
       const filtro = filtroFirmaRef.current
+      if (filtro === 'bozza') {
+        const trovate = await caricaBozze(testo)
+        if (questo !== caricamentoRef.current) return
+        setBozze(trovate)
+        setRequests([])
+        return
+      }
+      let ultime = supabase
+        .from('signature_requests')
+        .select(COLONNE_RICHIESTE)
+      if (cartelleAttiveRef.current) ultime = ultime.is('cestino_at', null)
       const { data, error } = testo.length >= 2 || filtro !== 'tutti'
         ? await cercaRichieste(testo, filtro)
-        : await supabase
-          .from('signature_requests')
-          .select(COLONNE_RICHIESTE)
+        : await ultime
           .order('created_at', { ascending: false })
           .limit(100)
 
@@ -621,7 +704,7 @@ function DocumentiSubTab() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Eliminare questa richiesta di firma?')) return
+    if (!confirm('Eliminare definitivamente questa richiesta di firma?\n\nNon si potrà recuperare.')) return
     try {
       // Delete audit trail first (FK constraint)
       await supabase.from('signature_audit_trail').delete().eq('signature_request_id', id)
@@ -641,6 +724,39 @@ function DocumentiSubTab() {
       const _errMsg = err instanceof Error ? err.message : String(err)
       toast.error('Errore eliminazione: ' + _errMsg)
     }
+  }
+
+  /**
+   * 18/12/2026: con le cartelle attive "×" sposta nel Cestino. Una richiesta
+   * non ancora firmata passa a 'cancelled' (link revocato, niente promemoria);
+   * Ripristina rimette lo stato di prima.
+   */
+  async function spostaNelCestino(req: SignatureRequest) {
+    if (!confirm('Spostare questa richiesta di firma nel Cestino?' + (req.status !== 'signed' ? '\n\nIl link di firma smette di funzionare finché non la ripristini.' : ''))) return
+    const inAttesa = ['pending', 'otp_sent', 'otp_verified', 'expired'].includes(req.status)
+    const { error } = await supabase.from('signature_requests').update({
+      cestino_at: new Date().toISOString(),
+      cestino_stato_prima: req.status,
+      ...(inAttesa ? { status: 'cancelled' } : {}),
+    }).eq('id', req.id)
+    if (error) { toast.error('Errore: ' + error.message); return }
+    logAdminAction('cestino_trustera_document', 'signature', req.id, { document: req.document_name, signer: req.signer_name, status: req.status }).catch(() => { /* non bloccante */ })
+    toast.success('Spostata nel Cestino')
+    loadRequests({ silenzioso: true })
+  }
+
+  async function ripristina(req: SignatureRequest) {
+    const { data: riga, error: erroreLettura } = await supabase.from('signature_requests').select('status, cestino_stato_prima').eq('id', req.id).maybeSingle()
+    if (erroreLettura || !riga) { toast.error('Richiesta non trovata'); return }
+    const { error } = await supabase.from('signature_requests').update({
+      cestino_at: null,
+      cestino_stato_prima: null,
+      status: riga.cestino_stato_prima || riga.status,
+    }).eq('id', req.id)
+    if (error) { toast.error('Errore: ' + error.message); return }
+    logAdminAction('ripristina_trustera_document', 'signature', req.id, { document: req.document_name, signer: req.signer_name }).catch(() => { /* non bloccante */ })
+    toast.success('Richiesta ripristinata')
+    loadRequests({ silenzioso: true })
   }
 
   // 25/09/2026: stessi pulsanti della tab Contratti (PDF, Email, Firmato,
@@ -1122,7 +1238,10 @@ function DocumentiSubTab() {
       />
 
       <div className="flex flex-wrap gap-2">
-        {([['tutti', 'Tutti'], ['non_firmati', 'Non firmati'], ['firmati', 'Firmati']] as const).map(([filtro, etichetta]) => (
+        {(cartelleAttive
+          ? [['tutti', 'Tutti'], ['non_firmati', 'Non firmati'], ['firmati', 'Firmati'], ['bozza', 'Bozza'], ['inviati', 'Inviati'], ['firmati_da_me', 'Firmati da me'], ['cestino', 'Cestino']] as const
+          : [['tutti', 'Tutti'], ['non_firmati', 'Non firmati'], ['firmati', 'Firmati']] as const
+        ).map(([filtro, etichetta]) => (
           <button
             key={filtro}
             type="button"
@@ -1136,16 +1255,57 @@ function DocumentiSubTab() {
           </button>
         ))}
       </div>
-      {filtroFirma === 'firmati' && totaleFiltro > 100 && (
+      {filtroFirma !== 'tutti' && filtroFirma !== 'non_firmati' && totaleFiltro > 100 && (
         <p className="text-xs text-theme-text-muted">Si vedono gli ultimi 100: per trovarne uno più vecchio usa la ricerca.</p>
       )}
 
+      {/* Bozza: contratti mai inviati in firma */}
+      {filtroFirma === 'bozza' && (
+        <div className="space-y-3">
+          {bozze.length === 0 ? (
+            <div className="bg-theme-bg-secondary rounded-lg p-12 text-center">
+              <p className="text-theme-text-muted text-lg">{ricerca.trim().length >= 2 ? 'Nessun risultato per questa ricerca' : 'Nessun contratto da inviare'}</p>
+            </div>
+          ) : bozze.map(c => (
+            <div key={c.id} className="bg-theme-bg-secondary rounded-lg p-4 border border-theme-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="px-2 py-0.5 rounded text-xs font-bold bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200">Bozza</span>
+                  <span className="text-sm font-semibold text-theme-text-primary">{c.contract_number || 'Contratto'}</span>
+                </div>
+                <p className="text-sm text-theme-text-primary truncate">{c.customer_name || '—'}{c.vehicle_name ? ` · ${c.vehicle_name}` : ''}</p>
+                <p className="text-xs text-theme-text-muted">Creato il {new Date(c.created_at).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · mai inviato in firma</p>
+              </div>
+              <div className="flex gap-2 shrink-0">
+                {c.pdf_url && (
+                  <a href={c.pdf_url} target="_blank" rel="noopener noreferrer" className="bg-theme-bg-tertiary hover:bg-theme-bg-hover text-theme-text-primary px-3 py-1 rounded-full text-sm transition-colors">PDF</a>
+                )}
+                <button
+                  onClick={() => inviaBozza(c)}
+                  disabled={sendingId === c.id}
+                  className="bg-dr7-gold hover:bg-[#0A8FA3] text-white px-3 py-1 rounded-full text-sm transition-colors disabled:opacity-50"
+                >
+                  {sendingId === c.id ? 'Invio...' : 'Invia per firma'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Requests List */}
+      {filtroFirma !== 'bozza' && (
       <div className="space-y-3">
         {requests.length === 0 ? (
           <div className="bg-theme-bg-secondary rounded-lg p-12 text-center">
             <p className="text-theme-text-muted text-lg">
-              {ricerca.trim().length >= 2 ? 'Nessun risultato per questa ricerca' : filtroFirma === 'non_firmati' ? 'Nessun documento da firmare' : filtroFirma === 'firmati' ? 'Nessun documento firmato' : 'Nessuna richiesta di firma'}
+              {ricerca.trim().length >= 2 ? 'Nessun risultato per questa ricerca'
+                : filtroFirma === 'non_firmati' ? 'Nessun documento da firmare'
+                : filtroFirma === 'firmati' ? 'Nessun documento firmato'
+                : filtroFirma === 'inviati' ? 'Nessun documento inviato da te'
+                : filtroFirma === 'firmati_da_me' ? 'Nessun documento firmato da te'
+                : filtroFirma === 'cestino' ? 'Il Cestino è vuoto'
+                : 'Nessuna richiesta di firma'}
             </p>
           </div>
         ) : (
@@ -1277,6 +1437,22 @@ function DocumentiSubTab() {
                         Rigenera Contratto
                       </button>
                     )}
+                    {filtroFirma === 'cestino' ? (
+                    <div className="flex gap-2 w-full">
+                      <button
+                        onClick={() => ripristina(req)}
+                        className="bg-theme-bg-tertiary hover:bg-theme-bg-hover text-theme-text-primary px-3 py-1 rounded-full text-sm transition-colors flex-1"
+                      >
+                        Ripristina
+                      </button>
+                      <button
+                        onClick={() => handleDelete(req.id)}
+                        className="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded-full text-sm transition-colors flex-1"
+                      >
+                        Elimina definitivamente
+                      </button>
+                    </div>
+                    ) : (
                     <div className="flex gap-2 w-full">
                       <button
                         onClick={() => setEditing({
@@ -1291,12 +1467,14 @@ function DocumentiSubTab() {
                         Modifica
                       </button>
                       <button
-                        onClick={() => handleDelete(req.id)}
+                        onClick={() => cartelleAttive ? spostaNelCestino(req) : handleDelete(req.id)}
+                        title={cartelleAttive ? 'Sposta nel Cestino' : 'Elimina'}
                         className="bg-red-600 hover:bg-red-700 text-theme-text-primary px-3 py-1 rounded-full text-sm transition-colors flex-1"
                       >
                         ×
                       </button>
                     </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1304,6 +1482,7 @@ function DocumentiSubTab() {
           })
         )}
       </div>
+      )}
 
       {/* Modifica richiesta di firma */}
       {editing && (

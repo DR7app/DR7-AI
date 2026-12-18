@@ -7,6 +7,7 @@ import { nuovoTokenFirma } from './utils/tokenFirma'
 import { getEmailFromSmtp } from './utils/emailFrom'
 import { funzioneFerma } from './utils/systemControl'
 import { nellaLinguaDelTelefono } from './utils/i18n'
+import { segnaMittente } from './utils/mittenteFirma'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY!
@@ -136,6 +137,9 @@ export const handler: Handler = async (event) => {
             console.error('[document-sign-init] Insert error:', insertError)
             throw insertError
         }
+
+        // 18/12/2026: chi ha inviato (cartella Inviati). Mai bloccante.
+        await segnaMittente(supabase, event.headers, sigRequest.id)
 
         // Log audit event
         await supabase.from('signature_audit_trail').insert({

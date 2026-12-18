@@ -5,6 +5,7 @@ import App from './App.tsx'
 import { installSendDedupe } from './utils/sendDedupe'
 import { installaPrefissoChiamate } from './utils/basePath'
 import { installaOscuramento } from './utils/oscura'
+import { installaMittenteFirma } from './utils/firmaMittente'
 
 // Quando il gestionale vive sotto dr7ai.com/NOMEAZIENDA, ogni chiamata alle
 // funzioni deve portare quel prefisso. Si installa per primo, cosi' vale
@@ -18,6 +19,9 @@ installSendDedupe()
 // Oscurare: quando e' acceso, i dati dei clienti arrivano gia' mascherati e
 // nessuna scrittura esce dal browser. Spento non fa nulla.
 installaOscuramento()
+
+// 18/12/2026: chi invia una richiesta di firma (cartella Inviati).
+installaMittenteFirma()
 
 // Il programma e' partito: si cancella il segno lasciato dalla rete di
 // sicurezza in index.html, cosi' e' di nuovo disponibile alla prossima

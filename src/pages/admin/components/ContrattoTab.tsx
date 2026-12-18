@@ -233,8 +233,27 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
     const attesa = setTimeout(() => setRicerca(searchQuery.trim()), 300)
     return () => clearTimeout(attesa)
   }, [searchQuery])
-  // Cambiare ricerca o periodo riporta alla prima pagina.
-  useEffect(() => { setContrattiPagina(1) }, [ricerca, dateRange.from, dateRange.to])
+  // 18/12/2026 (direzione): cartelle come su dr7trust.com e nella tab DR7
+  // Trust. Lo stato firma e il cestino stanno in `contratti_cartella`
+  // (migrazione 20261218_cartelle_firme, tenuta aggiornata da trigger): finche'
+  // la tabella non c'e' le cartelle non compaiono e "×" elimina come prima.
+  type Cartella = 'tutti' | 'non_firmati' | 'firmati' | 'bozza' | 'inviati' | 'firmati_da_me' | 'cestino'
+  const [cartella, setCartella] = useState<Cartella>('tutti')
+  const [cartelleAttive, setCartelleAttive] = useState(false)
+  const [mioEmail, setMioEmail] = useState('')
+  useEffect(() => {
+    void (async () => {
+      const [prova, utente] = await Promise.all([
+        supabase.from('contratti_cartella').select('contract_id').limit(1),
+        supabase.auth.getUser(),
+      ])
+      setMioEmail((utente.data?.user?.email || '').trim().toLowerCase())
+      setCartelleAttive(!prova.error)
+    })()
+  }, [])
+
+  // Cambiare ricerca, periodo o cartella riporta alla prima pagina.
+  useEffect(() => { setContrattiPagina(1) }, [ricerca, dateRange.from, dateRange.to, cartella])
 
   const [formData, setFormData] = useState({
     contract_number: '',
@@ -257,7 +276,7 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
   useEffect(() => {
     loadContracts()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serviceType, contrattiPagina, ricerca, dateRange.from, dateRange.to])
+  }, [serviceType, contrattiPagina, ricerca, dateRange.from, dateRange.to, cartella, cartelleAttive, mioEmail])
 
   // Ogni caricamento ha un numero: se nel frattempo si e' cambiata pagina o
   // ricerca, la risposta vecchia che arriva dopo viene buttata.
@@ -306,8 +325,21 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
         }
         if (dateRange.from) q = q.gte('created_at', inizioGiornoRoma(dateRange.from))
         if (dateRange.to) q = q.lt('created_at', inizioGiornoDopoRoma(dateRange.to))
+        // 18/12/2026: cartelle (le tabelle collegate sono in `conCartella`).
+        if (cartelleAttive) {
+          q = cartella === 'cestino' ? q.not('cartella.cestino_at', 'is', null) : q.is('cartella.cestino_at', null)
+          const stato = ({ non_firmati: 'inviato', firmati: 'firmato', bozza: 'bozza' } as Record<string, string>)[cartella]
+          if (stato) q = q.eq('cartella.stato_firma', stato)
+          if (cartella === 'inviati') q = q.eq('invii.inviato_da_email', mioEmail || '-')
+          if (cartella === 'firmati_da_me') q = q.ilike('mie.signer_email', (mioEmail || '-').replace(/[%_\\]/g, '\\$&')).eq('mie.status', 'signed')
+        }
         return q.order('updated_at', { ascending: false })
       }
+      // Le tabelle che i filtri delle cartelle interrogano, da aggiungere a ogni select.
+      const conCartella = (colonne: string) => !cartelleAttive ? colonne : colonne
+        + ', cartella:contratti_cartella!inner(stato_firma, cestino_at)'
+        + (cartella === 'inviati' ? ', invii:signature_requests!inner(inviato_da_email)' : '')
+        + (cartella === 'firmati_da_me' ? ', mie:signature_requests!inner(signer_email, status)' : '')
 
       // 2026-08-14: la tab e' condivisa fra Terra/Mare/Aria/Soggiorni. Senza
       // questo filtro OGNI business vedeva TUTTI i contratti, quindi i
@@ -355,12 +387,12 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
       const [conPrenotazione, senzaPrenotazione] = await Promise.all([
         filtriComuni(supabase
           .from('contracts')
-          .select(COLONNE_ELENCO, conteggio)
+          .select(conCartella(COLONNE_ELENCO), conteggio)
           .or(filtroBusiness, { referencedTable: 'bookings' })
         ).range(da, a),
         businessCorrente ? null : filtriComuni(supabase
           .from('contracts')
-          .select('id, updated_at', { count: 'exact' })
+          .select(conCartella('id, updated_at'), { count: 'exact' })
           .is('booking_id', null)
         ).range(0, MAX_SENZA_PRENOTAZIONE - 1),
       ])
@@ -385,12 +417,12 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
         const [finestra, righeSenza] = await Promise.all([
           filtriComuni(supabase
             .from('contracts')
-            .select(COLONNE_ELENCO)
+            .select(conCartella(COLONNE_ELENCO))
             .or(filtroBusiness, { referencedTable: 'bookings' })
           ).range(inizio, a),
           filtriComuni(supabase
             .from('contracts')
-            .select('*')
+            .select(conCartella('*'))
             .is('booking_id', null)
           ).range(0, MAX_SENZA_PRENOTAZIONE - 1),
         ])
@@ -601,7 +633,38 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
     setShowForm(true)
   }
 
+  // 18/12/2026: con le cartelle attive "×" sposta nel Cestino; dal Cestino si
+  // ripristina o si elimina per sempre (l'eliminazione di prima).
+  async function spostaNelCestino(ids: string[]) {
+    for (let i = 0; i < ids.length; i += 80) {
+      const { error } = await supabase.from('contratti_cartella')
+        .update({ cestino_at: new Date().toISOString(), cestino_da: mioEmail || null })
+        .in('contract_id', ids.slice(i, i + 80))
+      if (error) throw error
+    }
+  }
+
+  async function ripristinaContratto(id: string) {
+    const { error } = await supabase.from('contratti_cartella').update({ cestino_at: null, cestino_da: null }).eq('contract_id', id)
+    if (error) { toast.error('Errore: ' + error.message); return }
+    toast.success('Contratto ripristinato')
+    ricontaRef.current = true
+    loadContracts()
+  }
+
   async function handleDelete(id: string) {
+    if (cartelleAttive && cartella !== 'cestino') {
+      try {
+        await spostaNelCestino([id])
+        toast.success('Contratto spostato nel Cestino')
+        ricontaRef.current = true
+        loadContracts()
+      } catch (error) {
+        toast.error('Errore: ' + (error instanceof Error ? error.message : String(error)))
+      }
+      return
+    }
+    if (cartelleAttive && !window.confirm('Eliminare definitivamente questo contratto?\n\nNon si potrà recuperare.')) return
     try {
       const { error } = await supabase
         .from('contracts')
@@ -628,13 +691,23 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
   async function eliminaSelezionati() {
     const ids = selezione.selezionati
     if (ids.length === 0) return
-    const ok = window.confirm(
-      `Eliminare ${ids.length} contratt${ids.length === 1 ? 'o' : 'i'}?\n\n` +
-      'L\'operazione non si puo\' annullare.'
+    const nelCestino = cartelleAttive && cartella !== 'cestino'
+    const ok = window.confirm(nelCestino
+      ? `Spostare ${ids.length} contratt${ids.length === 1 ? 'o' : 'i'} nel Cestino?`
+      : `Eliminare ${ids.length} contratt${ids.length === 1 ? 'o' : 'i'}?\n\n` +
+        'L\'operazione non si puo\' annullare.'
     )
     if (!ok) return
     setEliminandoSelezione(true)
     try {
+      if (nelCestino) {
+        await spostaNelCestino(ids)
+        toast.success(`${ids.length} contratt${ids.length === 1 ? 'o spostato' : 'i spostati'} nel Cestino`)
+        selezione.azzera()
+        ricontaRef.current = true
+        loadContracts()
+        return
+      }
       // A blocchi: la lista di id finisce nell'indirizzo della richiesta e
       // sopra un certo numero non ci starebbe.
       for (let i = 0; i < ids.length; i += 80) {
@@ -1208,6 +1281,23 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
         />
         {/* 2026-06-01: filtro periodo su created_at del contratto */}
         <DateRangeFilter value={dateRange} onChange={setDateRange} />
+        {cartelleAttive && (
+          <div className="flex flex-wrap gap-2">
+            {([['tutti', 'Tutti'], ['non_firmati', 'Non firmati'], ['firmati', 'Firmati'], ['bozza', 'Bozza'], ['inviati', 'Inviati'], ['firmati_da_me', 'Firmati da me'], ['cestino', 'Cestino']] as const).map(([c, etichetta]) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => { setCartella(c); selezione.azzera() }}
+                aria-pressed={cartella === c}
+                className={`px-4 py-2 rounded-full border text-sm font-semibold transition-colors ${cartella === c
+                  ? 'bg-dr7-gold border-dr7-gold text-white'
+                  : 'bg-theme-bg-tertiary border-theme-border text-theme-text-secondary hover:text-theme-text-primary'}`}
+              >
+                {etichetta}{cartella === c && !loading ? ` (${totaleContratti})` : ''}
+              </button>
+            ))}
+          </div>
+        )}
         <BarraSelezioneMultipla
           selezione={selezione}
           idsPagina={contracts.map(c => c.id)}
@@ -1220,7 +1310,7 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
       {/* Contracts List */}
       {contracts.length === 0 ? (
         <div className="bg-theme-bg-secondary rounded-lg p-12 text-center">
-          <p className="text-theme-text-muted text-lg mb-4">Nessun contratto trovato</p>
+          <p className="text-theme-text-muted text-lg mb-4">{cartella === 'cestino' ? 'Il Cestino è vuoto' : 'Nessun contratto trovato'}</p>
           <button
             onClick={() => setShowForm(true)}
             className="bg-dr7-gold hover:bg-[#0A8FA3] text-white font-bold py-2 px-6 rounded-full transition-colors"
@@ -1427,6 +1517,14 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
                       Rigenera Contratto
                     </button>
                   )}
+                  {cartella === 'cestino' && (
+                    <button
+                      onClick={() => ripristinaContratto(contract.id)}
+                      className="w-full bg-theme-bg-tertiary hover:bg-theme-bg-hover text-theme-text-primary px-3 py-1 rounded-full text-sm transition-colors"
+                    >
+                      Ripristina
+                    </button>
+                  )}
                   <div className="flex gap-2 w-full">
                     <button
                       onClick={() => handleEdit(contract)}
@@ -1436,6 +1534,7 @@ export default function ContrattoTab({ serviceType }: { serviceType?: string } =
                     </button>
                     <button
                       onClick={() => handleDelete(contract.id)}
+                      title={cartelleAttive ? (cartella === 'cestino' ? 'Elimina definitivamente' : 'Sposta nel Cestino') : 'Elimina'}
                       className="bg-red-600 hover:bg-red-700 text-theme-text-primary px-3 py-1 rounded-full text-sm transition-colors flex-1"
                     >
                       ×
