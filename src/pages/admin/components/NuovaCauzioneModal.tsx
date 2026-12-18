@@ -6,6 +6,8 @@ import { validateIban, formatIbanGroups, maskIban } from '../../../utils/ibanVal
 import { useAdminRole } from '../../../hooks/useAdminRole'
 import EuropeanDateInput from '../../../components/EuropeanDateInput'
 import MoneyInput from '../../../components/MoneyInput'
+import { fetchAllRows } from '../../../utils/fetchAllRows'
+import { corrispondeRicerca } from '../../../utils/ricerca'
 
 interface NuovaCauzioneModalProps {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -19,8 +21,10 @@ interface Customer {
     nome: string | null
     cognome: string | null
     denominazione: string | null
+    ragione_sociale?: string | null
     tipo_cliente: string
     email: string | null
+    telefono?: string | null
     iban: string | null
     iban_intestatario: string | null
 }
@@ -39,6 +43,7 @@ export default function NuovaCauzioneModal({ cauzione, onClose, onSave }: NuovaC
     const canViewIban = role === 'superadmin' || hasRole('direzione') || hasRole('developer') || hasRole('payment-manager')
     const [loading, setLoading] = useState(false)
     const [customers, setCustomers] = useState<Customer[]>([])
+    const [ricercaCliente, setRicercaCliente] = useState('')
     const [vehicles, setVehicles] = useState<Vehicle[]>([])
     const [loadingData, setLoadingData] = useState(true)
 
@@ -58,6 +63,16 @@ export default function NuovaCauzioneModal({ cauzione, onClose, onSave }: NuovaC
     })
 
     // Validazione IBAN live (FASE 2): esito mostrato sotto il campo, blocca il salvataggio.
+    // 18/12/2026: elenco filtrato dalla ricerca; il cliente gia' scelto resta sempre in elenco.
+    const clientiTrovati = ricercaCliente.trim()
+        ? customers.filter(c => corrispondeRicerca(ricercaCliente, [c.nome, c.cognome, c.denominazione, c.ragione_sociale, c.email, c.telefono]))
+        : customers
+    const clientiMostrati = (() => {
+        const elenco = clientiTrovati
+        const scelto = customers.find(c => c.id === formData.cliente_id)
+        return scelto && !elenco.some(c => c.id === scelto.id) ? [scelto, ...elenco] : elenco
+    })()
+
     const ibanCheck = validateIban(formData.iban || '')
     const ibanFilled = (formData.iban || '').trim().length > 0
 
@@ -69,10 +84,15 @@ export default function NuovaCauzioneModal({ cauzione, onClose, onSave }: NuovaC
         setLoadingData(true)
         try {
             // Load customers
-            const { data: customersData, error: customersError } = await supabase
+            // 18/12/2026 (direzione): "cerca il cliente, Runchina non risulta".
+            // Una sola richiesta si fermava alle prime 1000 righe (limite
+            // PostgREST): i cognomi dopo la R non c'erano. Ora si leggono tutti.
+            const { data: customersData, error: customersError } = await fetchAllRows<Customer>((from, to) => supabase
                 .from('customers_extended')
-                .select('id, nome, cognome, denominazione, tipo_cliente, email, iban, iban_intestatario')
+                .select('id, nome, cognome, denominazione, ragione_sociale, tipo_cliente, email, telefono, iban, iban_intestatario')
                 .order('cognome', { ascending: true })
+                .order('id', { ascending: true })
+                .range(from, to) as unknown as PromiseLike<{ data: Customer[] | null; error: unknown }>)
 
             if (customersError) throw customersError
 
@@ -231,6 +251,21 @@ export default function NuovaCauzioneModal({ cauzione, onClose, onSave }: NuovaC
                                 <label className="block text-sm font-semibold text-theme-text-primary mb-2">
                                     Cliente *
                                 </label>
+                                {/* 18/12/2026: si cerca scrivendo (nome in qualunque ordine, email, telefono), poi si sceglie. */}
+                                <input
+                                    type="text"
+                                    value={ricercaCliente}
+                                    onChange={(e) => setRicercaCliente(e.target.value)}
+                                    placeholder="Cerca per nome, cognome, email o telefono..."
+                                    className="w-full mb-2 px-4 py-3 bg-theme-bg-tertiary border border-theme-border rounded-lg text-theme-text-primary placeholder:text-theme-text-muted focus:outline-none focus:border-dr7-gold transition-colors"
+                                />
+                                {ricercaCliente.trim() && (
+                                    <p className="text-xs text-theme-text-muted mb-2">
+                                        {clientiTrovati.length === 0
+                                            ? 'Nessun cliente trovato'
+                                            : `${clientiTrovati.length} ${clientiTrovati.length === 1 ? 'cliente trovato' : 'clienti trovati'}: sceglilo qui sotto`}
+                                    </p>
+                                )}
                                 <select
                                     value={formData.cliente_id}
                                     onChange={(e) => {
@@ -249,9 +284,9 @@ export default function NuovaCauzioneModal({ cauzione, onClose, onSave }: NuovaC
                                     className="w-full px-4 py-3 bg-theme-bg-tertiary border border-theme-border rounded-lg text-theme-text-primary focus:outline-none focus:border-dr7-gold transition-colors"
                                 >
                                     <option value="">Seleziona cliente...</option>
-                                    {customers.map((customer) => {
+                                    {clientiMostrati.map((customer) => {
                                         const displayName = customer.tipo_cliente === 'azienda'
-                                            ? customer.denominazione
+                                            ? (customer.denominazione || customer.ragione_sociale)
                                             : `${customer.cognome || ''} ${customer.nome || ''}`.trim();
                                         return (
                                             <option key={customer.id} value={customer.id}>
