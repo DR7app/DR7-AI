@@ -6,6 +6,7 @@ import { conSystemControl, funzioneFerma, registraEvento } from './utils/systemC
 import { prenotaAuguri, liberaAuguri, chiavePersona } from './utils/prenotaAuguri'
 import { nellaLinguaDelTelefono } from './utils/i18n'
 import { codiceNumerico } from '../../src/utils/codiceNumerico'
+import { codiciCompleannoDaConfig, righeCodiciCompleanno, variabiliImportiCompleanno } from '../../src/utils/codiciCompleanno'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -154,6 +155,12 @@ const birthdayHandler: Handler = async (event) => {
 
     console.log(`[Birthday Auto] ${customersToMessage.length} clienti con compleanno target (offset ${offsetDays}gg)`);
 
+    // 18/12/2026: importi dei codici da Centralina Pro (lettura fallita = valori di sempre).
+    const { data: cfgRiga, error: cfgErr } = await supabase
+      .from('centralina_pro_config').select('config').eq('id', 'main').maybeSingle();
+    if (cfgErr) console.error('[Birthday Auto] Centralina non letta, importi predefiniti:', cfgErr.message);
+    const importiCompleanno = codiciCompleannoDaConfig(cfgRiga?.config);
+
     let sent = 0;
     let errors = 0;
 
@@ -210,48 +217,10 @@ const birthdayHandler: Handler = async (event) => {
         const supercarCode = await ensureUnique()
         const lavaggioCode = await ensureUnique()
 
-        const now = new Date()
-        const expires = new Date(now); expires.setDate(expires.getDate() + 30); expires.setHours(23, 59, 59, 999)
-        const traceMsg = `Codice compleanno — generato per ${fullName}`
-
+        // 18/12/2026 (direzione): importi e validita' da Centralina Pro > Auguri di compleanno.
         const { error: codeError } = await supabase
           .from('discount_codes')
-          .insert([
-            {
-              code: supercarCode,
-              code_type: 'codice_sconto',
-              value_type: 'fixed',
-              value_amount: 100,
-              scope: ['supercar'],
-              minimum_spend: 400,
-              single_use: true,
-              status: 'active',
-              customer_email: null,
-              customer_phone: null,
-              valid_from: now.toISOString(),
-              valid_until: expires.toISOString(),
-              message: traceMsg,
-              usage_conditions: 'Utilizzabile una sola volta. Valido 30 giorni.',
-              qr_url: null,
-            },
-            {
-              code: lavaggioCode,
-              code_type: 'codice_sconto',
-              value_type: 'fixed',
-              value_amount: 10,
-              scope: ['lavaggi'],
-              minimum_spend: 40,
-              single_use: true,
-              status: 'active',
-              customer_email: null,
-              customer_phone: null,
-              valid_from: now.toISOString(),
-              valid_until: expires.toISOString(),
-              message: traceMsg,
-              usage_conditions: 'Utilizzabile una sola volta. Valido 30 giorni.',
-              qr_url: null,
-            },
-          ])
+          .insert(righeCodiciCompleanno(importiCompleanno, supercarCode, lavaggioCode, fullName))
 
         if (codeError) {
           console.error(`[Birthday Auto] Failed to save discount code for ${customer.nome}:`, codeError);
@@ -280,13 +249,7 @@ const birthdayHandler: Handler = async (event) => {
           codice_supercar: supercarCode,
           codice_noleggio: supercarCode,
           codice_lavaggio: lavaggioCode,
-          importo_noleggio: '100',
-          importo_supercar: '100',
-          importo_lavaggio: '10',
-          spesa_min_noleggio: '400',
-          spesa_min_supercar: '400',
-          spesa_min_lavaggio: '40',
-          validita_giorni: '30',
+          ...variabiliImportiCompleanno(importiCompleanno),
           website_url: websiteUrl,
           website: websiteUrl,
           link: websiteUrl,

@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { codiceNumerico } from '../../../utils/codiceNumerico'
+import { codiciCompleannoDaConfig, importoTesto, righeCodiciCompleanno, variabiliImportiCompleanno, type CodiciCompleanno } from '../../../utils/codiciCompleanno'
 import { ScheletroTabella, ScheletroTesto } from '../../../components/Scheletro'
 import { supabase } from '../../../supabaseClient'
 import Button from './Button'
@@ -106,11 +107,11 @@ export default function BirthdaysTab() {
     // 18/12/2026 (direzione): solo cifre, senza trattini. I vecchi BDAY-* e DR7-* restano validi.
     const generateDiscountCode = (): string => codiceNumerico(8)
 
-    // Genera DUE codici (Supercar €100 + Lavaggio €10) salvati nella tabella
+    // Genera DUE codici (Supercar + Lavaggio, importi da Centralina Pro) salvati nella tabella
     // unica `discount_codes` — la stessa che il sito interroga via
     // validate-discount-code, e che usa anche il cron send-birthday-messages.
     // Restituisce { supercarCode, lavaggioCode } pronti per il template.
-    async function generateBirthdayCodes(customerName: string): Promise<{ supercarCode: string; lavaggioCode: string }> {
+    async function generateBirthdayCodes(customerName: string): Promise<{ supercarCode: string; lavaggioCode: string; importi: CodiciCompleanno }> {
         const ensureUnique = async (): Promise<string> => {
             for (let i = 0; i < 5; i++) {
                 const candidate = generateDiscountCode()
@@ -127,48 +128,19 @@ export default function BirthdaysTab() {
         const supercarCode = await ensureUnique()
         const lavaggioCode = await ensureUnique()
 
-        const now = new Date()
-        const expires = new Date(now); expires.setDate(expires.getDate() + 30); expires.setHours(23, 59, 59, 999)
-        const traceMsg = `Codice compleanno — generato per ${customerName}`
+        // 18/12/2026 (direzione): importi e validita' da Centralina Pro > Auguri di compleanno,
+        // riletti a ogni invio. Lettura fallita = nessun codice (meglio che importi sbagliati).
+        const { data: cfgRow, error: cfgError } = await supabase
+            .from('centralina_pro_config')
+            .select('compleanno_codici:config->compleanno_codici')
+            .eq('id', 'main')
+            .maybeSingle()
+        if (cfgError) throw cfgError
+        const importi = codiciCompleannoDaConfig(cfgRow)
 
-        const { error } = await supabase.from('discount_codes').insert([
-            {
-                code: supercarCode,
-                code_type: 'codice_sconto',
-                value_type: 'fixed',
-                value_amount: 100,
-                scope: ['supercar'],
-                minimum_spend: 400,
-                single_use: true,
-                status: 'active',
-                customer_email: null,
-                customer_phone: null,
-                valid_from: now.toISOString(),
-                valid_until: expires.toISOString(),
-                message: traceMsg,
-                usage_conditions: 'Utilizzabile una sola volta. Valido 30 giorni.',
-                qr_url: null,
-            },
-            {
-                code: lavaggioCode,
-                code_type: 'codice_sconto',
-                value_type: 'fixed',
-                value_amount: 10,
-                scope: ['lavaggi'],
-                minimum_spend: 40,
-                single_use: true,
-                status: 'active',
-                customer_email: null,
-                customer_phone: null,
-                valid_from: now.toISOString(),
-                valid_until: expires.toISOString(),
-                message: traceMsg,
-                usage_conditions: 'Utilizzabile una sola volta. Valido 30 giorni.',
-                qr_url: null,
-            },
-        ])
+        const { error } = await supabase.from('discount_codes').insert(righeCodiciCompleanno(importi, supercarCode, lavaggioCode, customerName))
         if (error) throw error
-        return { supercarCode, lavaggioCode }
+        return { supercarCode, lavaggioCode, importi }
     }
 
     // Sostituisce TUTTE le variabili del template compleanno: nome, due
@@ -176,20 +148,14 @@ export default function BirthdaysTab() {
     // e l'URL del sito configurato in Marketing → Social Links.
     // Placeholder canonico: {website_url} (consigliato in Messaggi di
     // Sistema Pro). Alias retro-compat: {website} / {link} / {sito}.
-    function applyBirthdayVariables(template: string, firstName: string, supercarCode: string, lavaggioCode: string): string {
+    function applyBirthdayVariables(template: string, firstName: string, supercarCode: string, lavaggioCode: string, importi: CodiciCompleanno): string {
         const map: Record<string, string> = {
             '{nome}': firstName,
             '{codice}': supercarCode,
             '{codice_supercar}': supercarCode,
             '{codice_noleggio}': supercarCode,
             '{codice_lavaggio}': lavaggioCode,
-            '{importo_supercar}': '100',
-            '{importo_noleggio}': '100',
-            '{importo_lavaggio}': '10',
-            '{spesa_min_supercar}': '400',
-            '{spesa_min_noleggio}': '400',
-            '{spesa_min_lavaggio}': '40',
-            '{validita_giorni}': '30',
+            ...Object.fromEntries(Object.entries(variabiliImportiCompleanno(importi)).map(([k, v]) => [`{${k}}`, v])),
             '{website_url}': websiteUrl,
             '{website}': websiteUrl,
             '{link}': websiteUrl,
@@ -472,10 +438,12 @@ export default function BirthdaysTab() {
                 // tabella `discount_codes` (stessa che usa il sito).
                 let supercarCode = ''
                 let lavaggioCode = ''
+                let importi: CodiciCompleanno
                 try {
                     const codes = await generateBirthdayCodes(customer.full_name)
                     supercarCode = codes.supercarCode
                     lavaggioCode = codes.lavaggioCode
+                    importi = codes.importi
                 } catch (codeError) {
                     console.error('Error saving discount code:', codeError)
                     errors++
@@ -483,7 +451,7 @@ export default function BirthdaysTab() {
                 }
 
                 const firstName = customer.full_name.split(' ')[0]
-                const personalizedMessage = applyBirthdayVariables(messageTemplate, firstName, supercarCode, lavaggioCode)
+                const personalizedMessage = applyBirthdayVariables(messageTemplate, firstName, supercarCode, lavaggioCode, importi)
 
                 let cleanPhone = customer.phone!.replace(/[\s\-+()]/g, '').replace(/[^\d]/g, '')
                 if (cleanPhone.startsWith('00')) {
@@ -552,11 +520,11 @@ export default function BirthdaysTab() {
 
         try {
             // Genera due codici (Supercar + Lavaggio) nella tabella `discount_codes`.
-            const { supercarCode, lavaggioCode } = await generateBirthdayCodes(customer.full_name)
+            const { supercarCode, lavaggioCode, importi } = await generateBirthdayCodes(customer.full_name)
 
             // Compila il template Pro: {nome}, {codice_supercar}, {codice_lavaggio}, ecc.
             const firstName = customer.full_name.split(' ')[0]
-            const personalizedMessage = applyBirthdayVariables(messageTemplate, firstName, supercarCode, lavaggioCode)
+            const personalizedMessage = applyBirthdayVariables(messageTemplate, firstName, supercarCode, lavaggioCode, importi)
 
             // Clean phone number
             let cleanPhone = customer.phone.replace(/[\s\-+()]/g, '').replace(/[^\d]/g, '')
@@ -603,7 +571,7 @@ export default function BirthdaysTab() {
             ))
 
             // Show success with both codes
-            alert(`Messaggio inviato a ${customer.full_name}!\n\nSupercar (€100): ${supercarCode}\nLavaggio (€10): ${lavaggioCode}`)
+            alert(`Messaggio inviato a ${customer.full_name}!\n\nSupercar (€${importoTesto(importi.supercar_importo)}): ${supercarCode}\nLavaggio (€${importoTesto(importi.lavaggio_importo)}): ${lavaggioCode}`)
         } catch (error: unknown) {
           const _errMsg = error instanceof Error ? error.message : String(error)
             console.error('Error sending birthday message:', error)
