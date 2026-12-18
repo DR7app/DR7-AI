@@ -2,10 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 
 const rpc = vi.fn()
 const insert = vi.fn()
+// 18/12/2026: risposta della tabella timbratura_regole (default: migrazione non eseguita).
+let regole: { data: unknown; error: unknown } = { data: null, error: { code: '42P01', message: 'assente' } }
 vi.mock('../supabaseClient', () => ({
     supabase: {
         rpc: (...a: unknown[]) => rpc(...a),
-        from: () => ({ insert: (riga: unknown) => { insert(riga); return { select: () => ({ single: async () => ({ data: { timestamp: 'ORA_DB' }, error: null }) }) } } }),
+        from: (tabella: string) => tabella === 'timbratura_regole'
+            ? { select: () => ({ eq: () => ({ maybeSingle: async () => regole }) }) }
+            : { insert: (riga: unknown) => { insert(riga); return { select: () => ({ single: async () => ({ data: { timestamp: 'ORA_DB' }, error: null }) }) } } },
     },
 }))
 
@@ -43,5 +47,22 @@ describe('timbratura', () => {
         rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: "Hai gia' timbrato l'uscita di oggi" } })
         await expect(timbra('uscita', 'op')).rejects.toThrow("gia' timbrato")
         expect(insert).not.toHaveBeenCalled()
+    })
+
+    it('con il controllo GPS acceso manda la posizione, con il solo WiFi no', async () => {
+        const getCurrentPosition = vi.fn((ok: (p: unknown) => void) => ok({ coords: { latitude: 39.2231, longitude: 9.1374, accuracy: 7 } }))
+        vi.stubGlobal('navigator', { geolocation: { getCurrentPosition } })
+        regole = { data: { modo: 'gps', reti: [], sede_lat: 39.2231, sede_lng: 9.1374, raggio_m: 10 }, error: null }
+        rpc.mockResolvedValueOnce({ data: 'ORA_SERVER', error: null })
+        await timbra('entrata', 'op')
+        expect(rpc).toHaveBeenLastCalledWith('timbra', { p_tipo: 'entrata', p_lat: 39.2231, p_lng: 9.1374, p_precisione: 7 })
+
+        getCurrentPosition.mockClear()
+        regole = { data: { modo: 'wifi', reti: [{ rete: '203.0.113.7/32' }], sede_lat: null, sede_lng: null, raggio_m: 10 }, error: null }
+        rpc.mockResolvedValueOnce({ data: 'ORA_SERVER', error: null })
+        await timbra('uscita', 'op')
+        expect(getCurrentPosition).not.toHaveBeenCalled()
+        expect(rpc).toHaveBeenLastCalledWith('timbra', { p_tipo: 'uscita', p_lat: null, p_lng: null, p_precisione: null })
+        vi.unstubAllGlobals()
     })
 })

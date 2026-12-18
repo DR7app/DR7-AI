@@ -48,7 +48,17 @@ export function timbraturePossibili(stato: StatoTimbratura): TipoTimbratura[] {
  * la riga SENZA orario: il database ci mette il suo now(), mai il telefono.
  */
 export async function timbra(tipo: TipoTimbratura, operatoreId: string): Promise<string> {
-    const { data, error } = await supabase.rpc('timbra', { p_tipo: tipo })
+    // 18/12/2026: se la direzione ha acceso "Timbratura in sede" si manda anche
+    // la posizione; il controllo (WiFi e/o GPS) lo fa il database in timbra().
+    const regole = await leggiRegoleTimbratura()
+    const parametri: Record<string, unknown> = { p_tipo: tipo }
+    if (regole) {
+        const posizione = regole.modo === 'spento' || regole.modo === 'wifi' ? null : await posizioneAttuale()
+        parametri.p_lat = posizione?.lat ?? null
+        parametri.p_lng = posizione?.lng ?? null
+        parametri.p_precisione = posizione?.precisione ?? null
+    }
+    const { data, error } = await supabase.rpc('timbra', parametri)
     if (!error) return String(data)
     if (error.code !== 'PGRST202' && error.code !== '42883') throw new Error(error.message)
     const { data: riga, error: errIns } = await supabase
@@ -58,4 +68,60 @@ export async function timbra(tipo: TipoTimbratura, operatoreId: string): Promise
         .single()
     if (errIns) throw new Error(errIns.message)
     return riga.timestamp as string
+}
+
+/**
+ * 18/12/2026 (direzione): si timbra solo in sede. Regole in Centralina Pro >
+ * Timbratura in sede, tabella timbratura_regole (migrazione
+ * 20261218_timbratura_sede.sql). Il controllo vero e' nel database.
+ */
+export type ModoTimbraturaSede = 'spento' | 'wifi' | 'gps' | 'wifi_o_gps' | 'wifi_e_gps'
+
+export const ETICHETTA_MODO_SEDE: Record<ModoTimbraturaSede, string> = {
+    spento: 'Spento: si timbra da ovunque',
+    wifi: 'Solo WiFi della sede',
+    gps: 'Solo posizione GPS',
+    wifi_o_gps: 'WiFi oppure GPS (basta uno dei due)',
+    wifi_e_gps: 'WiFi e GPS insieme',
+}
+
+export interface ReteTimbratura { rete: string; nome?: string; aggiunta_il?: string }
+
+export interface RegoleTimbratura {
+    modo: ModoTimbraturaSede
+    reti: ReteTimbratura[]
+    sede_lat: number | null
+    sede_lng: number | null
+    raggio_m: number
+}
+
+/** null = migrazione non ancora eseguita: si timbra come prima. */
+export async function leggiRegoleTimbratura(): Promise<RegoleTimbratura | null> {
+    const { data, error } = await supabase
+        .from('timbratura_regole')
+        .select('modo, reti, sede_lat, sede_lng, raggio_m')
+        .eq('id', 'main')
+        .maybeSingle()
+    if (error || !data) return null
+    return {
+        modo: (data.modo as ModoTimbraturaSede) || 'spento',
+        reti: Array.isArray(data.reti) ? (data.reti as ReteTimbratura[]) : [],
+        sede_lat: data.sede_lat ?? null,
+        sede_lng: data.sede_lng ?? null,
+        raggio_m: Number(data.raggio_m) || 10,
+    }
+}
+
+export interface Posizione { lat: number; lng: number; precisione: number }
+
+/** Posizione GPS fresca (mai quella in cache). null se negata o non disponibile. */
+export function posizioneAttuale(timeoutMs = 15000): Promise<Posizione | null> {
+    return new Promise(resolve => {
+        if (typeof navigator === 'undefined' || !navigator.geolocation) { resolve(null); return }
+        navigator.geolocation.getCurrentPosition(
+            p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, precisione: p.coords.accuracy }),
+            () => resolve(null),
+            { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
+        )
+    })
 }
