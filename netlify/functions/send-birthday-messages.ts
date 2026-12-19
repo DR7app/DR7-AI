@@ -5,7 +5,7 @@ import { getMarketingConfig } from './utils/loadMarketing';
 import { conSystemControl, funzioneFerma, registraEvento } from './utils/systemControl'
 import { prenotaAuguri, liberaAuguri, chiavePersona } from './utils/prenotaAuguri'
 import { nellaLinguaDelTelefono } from './utils/i18n'
-import { codiceNumerico } from '../../src/utils/codiceNumerico'
+import { codiceSconto } from '../../src/utils/codiceSconto'
 import { codiciCompleannoDaConfig, righeCodiciCompleanno, variabiliImportiCompleanno } from '../../src/utils/codiciCompleanno'
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
@@ -13,8 +13,8 @@ const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const GREEN_API_INSTANCE_ID = process.env.GREEN_API_INSTANCE_ID;
 const GREEN_API_TOKEN = process.env.GREEN_API_TOKEN;
 
-// 18/12/2026 (direzione): solo cifre, senza trattini. I vecchi BDAY-* e DR7-* restano validi.
-const generateDiscountCode = (): string => codiceNumerico(8);
+// 19/12/2026 (direzione): stesso formato dei Codici Sconto, DR7-XXXX-XXXX. I vecchi BDAY-* e quelli in sole cifre restano validi.
+const generateDiscountCode = (): string => codiceSconto();
 
 const birthdayHandler: Handler = async (event) => {
   console.log('[Birthday Auto] Starting automatic birthday message sender...');
@@ -211,7 +211,7 @@ const birthdayHandler: Handler = async (event) => {
               .maybeSingle()
             if (!existing) return candidate
           }
-          return codiceNumerico(12)
+          return codiceSconto(3)
         }
 
         const supercarCode = await ensureUnique()

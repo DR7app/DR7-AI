@@ -1,5 +1,5 @@
 import { getCorsOrigin } from './cors-headers'
-import { codiceNumerico } from '../../src/utils/codiceNumerico';
+import { codiceSconto } from '../../src/utils/codiceSconto';
 import { Handler } from '@netlify/functions';
 import { createClient } from '@supabase/supabase-js';
 
@@ -15,8 +15,8 @@ const MILESTONE_INTERVAL = 10;
 const QUALIFYING_TOPUP_CENTS = 10000; // €100 minimum
 const BUONO_VALIDITY_DAYS = 365;
 
-// 18/12/2026 (direzione): buoni del wallet solo in cifre, senza trattini. I vecchi BUONO-* restano validi.
-const generateBuonoCode = (): string => codiceNumerico(8);
+// 19/12/2026 (direzione): buoni del wallet nel formato dei Codici Sconto, DR7-XXXX-XXXX. I vecchi BUONO-* e quelli in sole cifre restano validi.
+const generateBuonoCode = (): string => codiceSconto();
 
 async function createBuonoSconto(participantId: string, amountCents: number, reason: 'registration' | 'friend_topup' | 'milestone') {
   const expiresAt = new Date();

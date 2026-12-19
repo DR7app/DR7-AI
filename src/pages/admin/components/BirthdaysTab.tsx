@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { codiceNumerico } from '../../../utils/codiceNumerico'
+import { codiceSconto } from '../../../utils/codiceSconto'
 import { codiciCompleannoDaConfig, importoTesto, righeCodiciCompleanno, variabiliImportiCompleanno, type CodiciCompleanno } from '../../../utils/codiciCompleanno'
 import { ScheletroTabella, ScheletroTesto } from '../../../components/Scheletro'
 import { supabase } from '../../../supabaseClient'
@@ -104,8 +104,8 @@ export default function BirthdaysTab() {
         }
     }
 
-    // 18/12/2026 (direzione): solo cifre, senza trattini. I vecchi BDAY-* e DR7-* restano validi.
-    const generateDiscountCode = (): string => codiceNumerico(8)
+    // 19/12/2026 (direzione): stesso formato dei Codici Sconto, DR7-XXXX-XXXX. I vecchi BDAY-* e quelli in sole cifre restano validi.
+    const generateDiscountCode = (): string => codiceSconto()
 
     // Genera DUE codici (Supercar + Lavaggio, importi da Centralina Pro) salvati nella tabella
     // unica `discount_codes` — la stessa che il sito interroga via
@@ -122,7 +122,7 @@ export default function BirthdaysTab() {
                     .maybeSingle()
                 if (!existing) return candidate
             }
-            return codiceNumerico(12)
+            return codiceSconto(3)
         }
 
         const supercarCode = await ensureUnique()
