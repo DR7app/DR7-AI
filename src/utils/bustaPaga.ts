@@ -25,6 +25,7 @@ import { supabase } from '../supabaseClient'
 import { fetchAllRows } from './fetchAllRows'
 import { pausaObbligatoriaDelGiorno, combinaPauseGiorno, type PauseConfig } from './pauseObbligatorie'
 import { tariffaGiornaliera, contaGiornatePagate, type FrequenzaStipendio } from './pagaGiornaliera'
+import { unisciTurni } from './timbratura'
 
 export interface TimbraturaBustaPaga {
     id?: string
@@ -139,7 +140,8 @@ export function costruisciGiornate(
     }
     return giorni.map(d => {
         const pausaObbl = pausaObbligatoriaDelGiorno(pauseConfig ?? null, d)
-        const dayEntries = byDay.get(d) || []
+        // 19/12/2026: piu' turni nel giorno = il tempo tra i turni conta come pausa.
+        const dayEntries = unisciTurni(byDay.get(d) || [])
         let entrata: string | null = null
         let uscita: string | null = null
         const pauseStarts: string[] = []

@@ -5,6 +5,7 @@ import { useAdminRole } from '../../../hooks/useAdminRole'
 import { REPORT_RESTRICTED_EMAILS } from '../../../utils/reportAccess'
 import { fetchPauseConfigAttive, pausaObbligatoriaDelGiorno, combinaPauseGiorno } from '../../../utils/pauseObbligatorie'
 import { caricaTimbraturePeriodo } from '../../../utils/bustaPaga'
+import { unisciTurniPerGiorno } from '../../../utils/timbratura'
 import OperatorProfileModal from './OperatorProfileModal'
 import InviteOperatoreModal from './InviteOperatoreModal'
 import DateRangeFilter from '../../../components/DateRangeFilter'
@@ -440,7 +441,8 @@ export default function OperatoriReportDashboardV2({ onSwitchView }: OperatoriRe
                 .order('timestamp', { ascending: true })
 
             const byOpToday = new Map<string, { entrata: string | null; uscita: string | null; pi: string[]; pf: string[]; lastTipo: string | null }>()
-            for (const e of (todayEntries || []) as { operatore_id: string; tipo: string; timestamp: string }[]) {
+            // 19/12/2026: piu' turni nel giorno = il tempo tra i turni conta come pausa.
+            for (const e of unisciTurniPerGiorno(((todayEntries || []) as { operatore_id: string; tipo: string; timestamp: string }[]).map(x => ({ ...x, data: today })))) {
                 const cur = byOpToday.get(e.operatore_id) || { entrata: null, uscita: null, pi: [], pf: [], lastTipo: null }
                 if (e.tipo === 'entrata') cur.entrata = e.timestamp
                 else if (e.tipo === 'uscita') cur.uscita = e.timestamp
@@ -535,7 +537,7 @@ export default function OperatoriReportDashboardV2({ onSwitchView }: OperatoriRe
                 restrictedOpIds && restrictedOpIds.length > 0 ? restrictedOpIds : undefined
             )
             const byOpDay = new Map<string, Map<string, { entrata: string | null; uscita: string | null; pi: string[]; pf: string[] }>>()
-            for (const e of (rangeEntries || []) as { operatore_id: string; tipo: string; timestamp: string; data: string }[]) {
+            for (const e of unisciTurniPerGiorno((rangeEntries || []) as { operatore_id: string; tipo: string; timestamp: string; data: string }[])) {
                 if (!byOpDay.has(e.operatore_id)) byOpDay.set(e.operatore_id, new Map())
                 const dayMap = byOpDay.get(e.operatore_id)!
                 const cur = dayMap.get(e.data) || { entrata: null, uscita: null, pi: [], pf: [] }

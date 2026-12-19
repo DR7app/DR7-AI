@@ -17,6 +17,7 @@ import {
     statoTimbratura,
     timbra,
     timbraturePossibili,
+    unisciTurni,
     type TipoTimbratura,
 } from '../../../utils/timbratura'
 
@@ -253,12 +254,14 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
             const list = (entries || []) as { id: string; tipo: string; timestamp: string }[]
             setTimbrature(list)
 
-            const e = list.find(x => x.tipo === 'entrata')
+            // 19/12/2026: per la correzione a mano, il tempo tra due turni e' una pausa.
+            const unite = unisciTurni(list)
+            const e = unite.find(x => x.tipo === 'entrata')
             if (e) setEntrata(isoToHHMM(e.timestamp))
-            const u = [...list].reverse().find(x => x.tipo === 'uscita')
+            const u = [...unite].reverse().find(x => x.tipo === 'uscita')
             if (u) setUscita(isoToHHMM(u.timestamp))
-            const pi = list.filter(x => x.tipo === 'pausa_inizio')
-            const pf = list.filter(x => x.tipo === 'pausa_fine')
+            const pi = unite.filter(x => x.tipo === 'pausa_inizio')
+            const pf = unite.filter(x => x.tipo === 'pausa_fine')
             const slots: BreakSlot[] = []
             for (let i = 0; i < Math.max(pi.length, pf.length); i++) {
                 slots.push({
@@ -506,11 +509,11 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
                                         })}
                                     </div>
                                     <p className="text-xs text-theme-text-muted">
-                                        {confermaUscita ? 'Dopo l\'uscita la giornata è chiusa: tocca di nuovo per confermare.'
+                                        {confermaUscita ? 'Tocca di nuovo per confermare l\'uscita.'
                                             : stato === 'fuori' ? 'Non hai ancora timbrato l\'entrata di oggi.'
                                             : stato === 'lavoro' ? 'Sei in servizio.'
                                             : stato === 'pausa' ? 'Sei in pausa.'
-                                            : 'Giornata chiusa.'}
+                                            : 'Sei uscito. Per un nuovo turno (es. straordinario) timbra di nuovo Entrata.'}
                                         {' '}L'ora viene registrata dal sistema. Per correggere un errore rivolgiti alla direzione.
                                     </p>
                                     {timbrature.length > 0 && (

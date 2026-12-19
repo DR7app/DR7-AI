@@ -13,7 +13,7 @@ vi.mock('../supabaseClient', () => ({
     },
 }))
 
-import { puoCorreggereOrari, statoTimbratura, timbra, timbraturePossibili } from './timbratura'
+import { puoCorreggereOrari, statoTimbratura, timbra, timbraturePossibili, unisciTurni, unisciTurniPerGiorno } from './timbratura'
 
 const possibili = (...tipi: string[]) => timbraturePossibili(statoTimbratura(tipi))
 
@@ -28,7 +28,9 @@ describe('timbratura', () => {
         expect(possibili('entrata')).toEqual(['pausa_inizio', 'uscita'])
         expect(possibili('entrata', 'pausa_inizio')).toEqual(['pausa_fine'])
         expect(possibili('entrata', 'pausa_inizio', 'pausa_fine')).toEqual(['pausa_inizio', 'uscita'])
-        expect(possibili('entrata', 'pausa_inizio', 'pausa_fine', 'uscita')).toEqual([])
+        // 19/12/2026: dopo l'uscita si rientra (straordinario).
+        expect(possibili('entrata', 'pausa_inizio', 'pausa_fine', 'uscita')).toEqual(['entrata'])
+        expect(possibili('entrata', 'uscita', 'entrata')).toEqual(['pausa_inizio', 'uscita'])
     })
 
     it('non manda mai un orario, nemmeno senza la migrazione', async () => {
@@ -64,5 +66,18 @@ describe('timbratura', () => {
         expect(getCurrentPosition).not.toHaveBeenCalled()
         expect(rpc).toHaveBeenLastCalledWith('timbra', { p_tipo: 'uscita', p_lat: null, p_lng: null, p_precisione: null })
         vi.unstubAllGlobals()
+    })
+
+    it('piu turni nello stesso giorno: il tempo tra i turni diventa una pausa', () => {
+        const t = (tipo: string, ora: string, operatore_id = 'a', data = 'd') => ({ tipo, timestamp: ora, operatore_id, data })
+        const unTurno = [t('entrata', '09'), t('pausa_inizio', '13'), t('pausa_fine', '14'), t('uscita', '18')]
+        expect(unisciTurni(unTurno)).toEqual(unTurno)
+        expect(unisciTurni([t('entrata', '09'), t('uscita', '18'), t('entrata', '21'), t('uscita', '23')]).map(e => e.tipo))
+            .toEqual(['entrata', 'pausa_inizio', 'pausa_fine', 'uscita'])
+        expect(unisciTurni([t('entrata', '09'), t('uscita', '13'), t('entrata', '15')]).map(e => e.tipo))
+            .toEqual(['entrata', 'pausa_inizio', 'pausa_fine'])
+        const misti = [t('entrata', '09', 'a'), t('entrata', '09', 'b'), t('uscita', '12', 'a'), t('uscita', '12', 'b'), t('entrata', '15', 'a')]
+        expect(unisciTurniPerGiorno(misti).map(e => `${e.operatore_id}:${e.tipo}`))
+            .toEqual(['a:entrata', 'b:entrata', 'a:pausa_inizio', 'b:uscita', 'a:pausa_fine'])
     })
 })

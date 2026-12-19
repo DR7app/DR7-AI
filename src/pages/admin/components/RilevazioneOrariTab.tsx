@@ -3,7 +3,7 @@ import { ScheletroTabella, ScheletroTesto } from '../../../components/Scheletro'
 import toast from 'react-hot-toast'
 import { supabase } from '../../../supabaseClient'
 import { useAdminRole } from '../../../hooks/useAdminRole'
-import { puoCorreggereOrari } from '../../../utils/timbratura'
+import { puoCorreggereOrari, unisciTurni, unisciTurniPerGiorno } from '../../../utils/timbratura'
 import TimbraModal from './MyDayEditorModal'
 import Button from './Button'
 import OperatorProfileModal from './OperatorProfileModal'
@@ -319,7 +319,9 @@ export default function RilevazioneOrariTab() {
                     .eq('data', d)
                     .order('timestamp', { ascending: true })
                 const byOp = new Map<string, { entrata: string | null; uscita: string | null; pi: string[]; pf: string[]; lastTipo: string | null }>()
-                for (const e of (entries || []) as { operatore_id: string; tipo: string; timestamp: string }[]) {
+                // 19/12/2026: piu' turni nel giorno = il tempo tra i turni conta come pausa.
+                const entriesUnite = unisciTurniPerGiorno(((entries || []) as { operatore_id: string; tipo: string; timestamp: string }[]).map(e => ({ ...e, data: d })))
+                for (const e of entriesUnite) {
                     const cur = byOp.get(e.operatore_id) || { entrata: null, uscita: null, pi: [], pf: [], lastTipo: null }
                     if (e.tipo === 'entrata') cur.entrata = e.timestamp
                     else if (e.tipo === 'uscita') cur.uscita = e.timestamp
@@ -422,11 +424,13 @@ export default function RilevazioneOrariTab() {
                         periodRange.days[0],
                         periodRange.days[periodRange.days.length - 1],
                         undefined,
-                        { tipi: ['pausa_inizio', 'pausa_fine', 'uscita'] }
+                        // 19/12/2026: anche le entrate, per riconoscere i turni multipli.
+                        { tipi: ['entrata', 'pausa_inizio', 'pausa_fine', 'uscita'] }
                     )
                     const aperte = new Map<string, string[]>()
-                    for (const e of (pauseEntries || []) as { operatore_id: string; tipo: string; timestamp: string; data: string }[]) {
+                    for (const e of unisciTurniPerGiorno((pauseEntries || []) as { operatore_id: string; tipo: string; timestamp: string; data: string }[])) {
                         const key = `${e.operatore_id}|${e.data}`
+                        if (e.tipo === 'entrata') continue
                         // 2026-10-08: ultima uscita del giorno, per non contare le fasce dopo l'uscita.
                         if (e.tipo === 'uscita') { uscitaByOpDay.set(key, e.timestamp); continue }
                         if (e.tipo === 'pausa_inizio') {
@@ -1561,7 +1565,8 @@ export function MyDayEditorModal({ operatore, data, onClose, onSaved }: {
                 .eq('operatore_id', operatore.id)
                 .eq('data', data)
                 .order('timestamp', { ascending: true })
-            const list = (entries || []) as { id: string; tipo: string; timestamp: string }[]
+            // 19/12/2026: piu' turni nel giorno = il tempo tra i turni si mostra come pausa.
+            const list = unisciTurni((entries || []) as { id: string; tipo: string; timestamp: string }[])
 
             const isoToHHMM = (iso: string) => new Date(iso).toLocaleTimeString('it-IT', { timeZone: ROME_TZ, hour: '2-digit', minute: '2-digit' })
 

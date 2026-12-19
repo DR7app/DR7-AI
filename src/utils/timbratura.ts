@@ -27,19 +27,65 @@ export const ETICHETTA_TIMBRATURA: Record<TipoTimbratura, string> = {
     uscita: 'Uscita',
 }
 
-/** Si contano le timbrature, non si guarda l'ora: l'orologio del telefono non conta. */
+/**
+ * Stato dall'ULTIMA timbratura (tipi in ordine di orario). 19/12/2026: dopo
+ * l'uscita si puo' rientrare (straordinario), come in timbra() nel database.
+ */
 export function statoTimbratura(tipi: string[]): StatoTimbratura {
-    const n = (t: TipoTimbratura) => tipi.filter(x => x === t).length
-    if (n('uscita') > 0) return 'uscito'
-    if (n('entrata') === 0) return 'fuori'
-    return n('pausa_inizio') > n('pausa_fine') ? 'pausa' : 'lavoro'
+    const ultimo = tipi[tipi.length - 1]
+    if (!ultimo) return 'fuori'
+    if (ultimo === 'uscita') return 'uscito'
+    if (ultimo === 'pausa_inizio') return 'pausa'
+    return 'lavoro'
 }
 
 export function timbraturePossibili(stato: StatoTimbratura): TipoTimbratura[] {
-    if (stato === 'fuori') return ['entrata']
+    if (stato === 'fuori' || stato === 'uscito') return ['entrata']
     if (stato === 'lavoro') return ['pausa_inizio', 'uscita']
-    if (stato === 'pausa') return ['pausa_fine']
-    return []
+    return ['pausa_fine']
+}
+
+/**
+ * 19/12/2026 (direzione): piu' turni nello stesso giorno. Un'uscita seguita da
+ * una nuova entrata diventa una pausa (inizio = uscita, fine = nuova entrata):
+ * il tempo tra i turni non si conta, e tutti i calcoli che usano prima
+ * entrata, ultima uscita e pause restano validi senza cambiarli.
+ * Le timbrature: di UN operatore, di UN giorno, in ordine di orario.
+ * Con un turno solo restituisce le stesse timbrature.
+ */
+export function unisciTurni<T extends { tipo: string }>(ordinate: T[]): T[] {
+    const out = ordinate.map(e => ({ ...e }))
+    let entrataVista = false
+    let uscitaAperta = -1
+    out.forEach((e, i) => {
+        if (e.tipo === 'entrata') {
+            if (entrataVista && uscitaAperta >= 0) {
+                out[uscitaAperta].tipo = 'pausa_inizio'
+                e.tipo = 'pausa_fine'
+            }
+            entrataVista = true
+            uscitaAperta = -1
+        } else if (e.tipo === 'uscita') {
+            uscitaAperta = i
+        }
+    })
+    return out
+}
+
+/** Come unisciTurni, per timbrature di piu' operatori e giorni (ordine di orario). */
+export function unisciTurniPerGiorno<T extends { tipo: string; operatore_id: string; data: string }>(ordinate: T[]): T[] {
+    const gruppi = new Map<string, number[]>()
+    ordinate.forEach((e, i) => {
+        const k = `${e.operatore_id}|${e.data}`
+        const g = gruppi.get(k)
+        if (g) g.push(i); else gruppi.set(k, [i])
+    })
+    const out = ordinate.slice()
+    gruppi.forEach(indici => {
+        const uniti = unisciTurni(indici.map(i => ordinate[i]))
+        indici.forEach((i, j) => { out[i] = uniti[j] })
+    })
+    return out
 }
 
 /**
