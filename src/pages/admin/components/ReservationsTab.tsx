@@ -9075,12 +9075,36 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
           }
           if (editingId) {
             const dataIncasso = formData.deposit_status === 'incassata' ? new Date().toISOString() : null
-            await supabase
+            // 19/12/2026: solo la cauzione originale della prenotazione (la
+            // prima). Una parte "rimasta a fondo" ha la stessa prenotazione e
+            // non deve perdere il suo incasso.
+            const { data: righeCauzione } = await supabase
               .from('cauzioni')
-              .update({ data_incasso: dataIncasso, updated_at: new Date().toISOString() })
+              .select('id')
               .eq('riferimento_contratto_id', insertedBooking.id)
+              .order('created_at', { ascending: true })
+              .limit(1)
+            const primaCauzione = (righeCauzione || [])[0]?.id
+            if (primaCauzione) {
+              await supabase
+                .from('cauzioni')
+                .update({ data_incasso: dataIncasso, updated_at: new Date().toISOString() })
+                .eq('id', primaCauzione)
+            }
           }
-          if (depositAmount > 0 && !isNoCauzione && !editingId) {
+          // 19/12/2026 (direzione): fondo cauzione. Se il cliente ha gia' versato
+          // una parte, si dice quanto resta da incassare (non il deposito intero).
+          const esitoSync = await syncRes.json().catch(() => ({} as any))
+          const fondoSync = Number(esitoSync?.fondo) || 0
+          if (depositAmount > 0 && !isNoCauzione && fondoSync > 0) {
+            const daVersare = Number(esitoSync?.daVersare) || 0
+            toast.success(
+              daVersare > 0
+                ? `Cauzione €${depositAmount}: €${fondoSync} gia' versati dal cliente, da incassare €${daVersare}`
+                : `Cauzione €${depositAmount} coperta dal fondo del cliente (€${fondoSync} gia' versati): niente da incassare`,
+              { duration: 7000 }
+            )
+          } else if (depositAmount > 0 && !isNoCauzione && !editingId) {
             toast.success(`Cauzione €${depositAmount} creata in Da Incassare`, { duration: 4000 })
           }
           logger.log('✅ Cauzione synced successfully')

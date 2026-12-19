@@ -102,6 +102,40 @@ export const handler: Handler = async (event) => {
             }
         }
 
+        // 19/12/2026 (direzione): fondo cauzione del cliente. Se ha gia' versato
+        // 2000 e la nuova auto ne chiede 5000, la cauzione di questa prenotazione
+        // e' di 3000 (non 7000); se il fondo basta, non ne serve una.
+        // La regola e' nel database (dr7_cauzione_fondo_applica, mig.
+        // 20261219_fondo_cauzione): prima della migrazione la chiamata fallisce
+        // e tutto resta come prima.
+        const richiestaTotale = Number(depositAmount) || 0
+        let fondo = 0
+        if (richiestaTotale > 0) {
+            const { data: fondoRes, error: fondoErr } = await supabase.rpc('dr7_cauzione_fondo_applica', {
+                p_booking_id: bookingId,
+                p_cliente_id: customerId || null,
+            })
+            if (fondoErr) {
+                console.warn('[cauzione] fondo non calcolato:', fondoErr.message)
+            } else if (Number(fondoRes) > 0) {
+                fondo = Math.min(richiestaTotale, Math.round(Number(fondoRes) * 100) / 100)
+            }
+        }
+        if (fondo > 0 && fondo >= richiestaTotale) {
+            console.log(`💰 Cauzione coperta dal fondo del cliente: ${fondo}`)
+            return {
+                statusCode: 200,
+                body: JSON.stringify({
+                    message: 'Cauzione coperta dal fondo del cliente',
+                    action: 'covered',
+                    richiesta: richiestaTotale,
+                    fondo,
+                    daVersare: 0,
+                })
+            }
+        }
+        const depositoDaVersare = fondo > 0 ? Math.round((richiestaTotale - fondo) * 100) / 100 : depositAmount
+
         // If deposit amount is 0 or not provided, delete any existing cauzione
         if (!depositAmount || depositAmount <= 0) {
             console.log('💰 No deposit required, deleting any existing cauzione')
@@ -129,11 +163,16 @@ export const handler: Handler = async (event) => {
         let fetchError: any = null
 
         // First try matching by booking ID
-        const { data: byBooking, error: byBookingErr } = await supabase
+        // 19/12/2026: una prenotazione puo' avere anche la parte "rimasta a
+        // fondo" di una cauzione divisa: si prende la cauzione originale (la
+        // prima), non maybeSingle che con due righe va in errore.
+        const { data: byBookingRows, error: byBookingErr } = await supabase
             .from('cauzioni')
             .select('*')
             .eq('riferimento_contratto_id', bookingId)
-            .maybeSingle()
+            .order('created_at', { ascending: true })
+            .limit(1)
+        const byBooking = (byBookingRows || [])[0] || null
 
         if (byBookingErr && byBookingErr.code !== 'PGRST116') {
             console.error('Error fetching cauzione by booking:', byBookingErr)
@@ -142,7 +181,9 @@ export const handler: Handler = async (event) => {
         existingCauzione = byBooking
 
         // If not found by booking, try matching by customer ID (cauzioni follow the client)
-        if (!existingCauzione && customerId) {
+        // 19/12/2026: con un fondo, le cauzioni del cliente le gestisce gia'
+        // dr7_cauzione_fondo_applica: non si riaggancia una cauzione vecchia.
+        if (!existingCauzione && customerId && fondo === 0) {
             const { data: byCustomer, error: byCustomerErr } = await supabase
                 .from('cauzioni')
                 .select('*')
@@ -249,7 +290,7 @@ export const handler: Handler = async (event) => {
             veicolo_id: vehicleId,
             riferimento_contratto_id: bookingId,
             data_restituzione_veicolo: returnDate,
-            importo: depositAmount,
+            importo: depositoDaVersare,
             metodo: cauzioneMetodo,
             scadenza_cauzione: scadenzaDate,
             // Set data_incasso when deposit is marked as collected
@@ -273,7 +314,17 @@ export const handler: Handler = async (event) => {
             // la prenotazione non lo sovrascrive piu'.
             if (customerId && !existingCauzione.cliente_id) updateData.cliente_id = customerId
             if (vehicleId) updateData.veicolo_id = vehicleId
-            if (depositAmount > 0) updateData.importo = depositAmount
+            // 19/12/2026: con il fondo, solo la differenza; un'integrazione gia'
+            // versata tiene l'importo versato.
+            const giaVersata = (() => {
+                const c = existingCauzione
+                if (['Restituita', 'Sbloccata', 'Danno'].includes(c.stato)) return false
+                if (c.stato === 'Bloccata') return !c.data_incasso
+                if (c.stato === 'Incassata') return true
+                if (c.metodo === 'preautorizzazione' && c.nexi_transaction_id) return true
+                return !!c.data_incasso
+            })()
+            if (depositAmount > 0 && !(fondo > 0 && giaVersata)) updateData.importo = depositoDaVersare
             if (paymentMethod) updateData.metodo = cauzioneMetodo
             // Only update data_incasso if explicitly setting to incassata, never reset an existing incasso
             if (depositStatus === 'incassata' && !existingCauzione.data_incasso) {
@@ -294,12 +345,16 @@ export const handler: Handler = async (event) => {
 
             console.log('✅ Cauzione updated successfully:', updatedCauzione.id)
 
+            if (fondo > 0) await supabase.rpc('dr7_cauzione_fondo_applica', { p_booking_id: bookingId, p_cliente_id: customerId || null })
             return {
                 statusCode: 200,
                 body: JSON.stringify({
                     message: 'Cauzione updated successfully',
                     action: 'updated',
-                    cauzione: updatedCauzione
+                    cauzione: updatedCauzione,
+                    richiesta: richiestaTotale,
+                    fondo,
+                    daVersare: depositoDaVersare,
                 })
             }
         } else {
@@ -332,12 +387,16 @@ export const handler: Handler = async (event) => {
 
             console.log('✅ Cauzione created successfully:', newCauzione.id)
 
+            if (fondo > 0) await supabase.rpc('dr7_cauzione_fondo_applica', { p_booking_id: bookingId, p_cliente_id: customerId || null })
             return {
                 statusCode: 200,
                 body: JSON.stringify({
                     message: 'Cauzione created successfully',
                     action: 'created',
-                    cauzione: newCauzione
+                    cauzione: newCauzione,
+                    richiesta: richiestaTotale,
+                    fondo,
+                    daVersare: depositoDaVersare,
                 })
             }
         }

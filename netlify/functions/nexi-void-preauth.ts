@@ -47,7 +47,14 @@ const handler: Handler = async (event) => {
     if (authErr) return authErr
 
     try {
-        const { cauzioneId, operationId: inputOperationId, orderId: inputOrderId, transactionId } = JSON.parse(event.body || '{}');
+        const { cauzioneId, operationId: inputOperationId, orderId: inputOrderId, transactionId, parziale } = JSON.parse(event.body || '{}');
+        // 19/12/2026 (fondo cauzione): sblocco PARZIALE. La cauzione e' stata
+        // divisa: si sblocca solo `sblocca` della pre-autorizzazione di
+        // `totale`, il resto resta a fondo per il noleggio successivo. Niente
+        // ripieghi che sbloccherebbero tutto (corpo senza importo, rimborso).
+        const sbloccaParziale = parziale && Number(parziale.sblocca) > 0 && Number(parziale.totale) > Number(parziale.sblocca)
+            ? { sbloccaCents: Math.round(Number(parziale.sblocca) * 100), totale: Number(parziale.totale) }
+            : null;
 
         // Risolvi operationId attivo (le preauth auto-rinnovate hanno il
         // current_operation_id nel metadata della riga nexi_transactions).
@@ -105,6 +112,8 @@ const handler: Handler = async (event) => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const czAny = cz as any
             cauzioneImporto = czAny?.importo != null ? Number(czAny.importo) : null
+            // Per riconoscere l'operazione su Nexi serve l'importo pre-autorizzato intero.
+            if (sbloccaParziale) cauzioneImporto = sbloccaParziale.totale
             cauzioneRefDate = czAny?.created_at || czAny?.data_restituzione_veicolo || null
         }
 
@@ -208,8 +217,9 @@ const handler: Handler = async (event) => {
         // 2026-09-12: con una pre-auth del tab Nexi (senza cauzione) la
         // descrizione diventava "Sblocco cauzione undefined".
         const cancelDescription = `Sblocco pre-autorizzazione ${cauzioneId || orderId || operationId}`;
-        const importoCents = () => opAmountCents
-            ?? (cauzioneImporto != null ? Math.round(cauzioneImporto * 100) : txAmountCents);
+        const importoCents = () => sbloccaParziale
+            ? sbloccaParziale.sbloccaCents
+            : (opAmountCents ?? (cauzioneImporto != null ? Math.round(cauzioneImporto * 100) : txAmountCents));
 
         // First attempt: cancel (void pre-auth) con l'id che abbiamo in casa.
         // 2026-09-12 — "An internal error occurred" sul tab Nexi: l'annullamento
@@ -278,6 +288,16 @@ const handler: Handler = async (event) => {
         // fare, se e' gia' eseguita l'annullamento non e' possibile e si va
         // direttamente al rimborso.
         await fetchOperation(operationId);
+        if (opResult && /VOID|CANCEL/.test(opResult) && sbloccaParziale) {
+            return {
+                statusCode: 409,
+                headers,
+                body: JSON.stringify({
+                    error: 'La pre-autorizzazione risulta gia\' sbloccata per intero su Nexi: non c\'e\' una parte da tenere a fondo.',
+                    operationId,
+                })
+            };
+        }
         if (opResult && /VOID|CANCEL/.test(opResult)) {
             if (transactionId || orderId) {
                 const qv = supabase
@@ -308,7 +328,8 @@ const handler: Handler = async (event) => {
         let { r: response, t: responseText, d: responseData } = await tryCancel(operationId, correlationId);
 
         // Ritenta con il corpo minimo: alcune operazioni rifiutano l'importo.
-        if (!response.ok && importoCents() != null) {
+        // Mai per uno sblocco parziale: senza importo Nexi sblocca tutto.
+        if (!response.ok && importoCents() != null && !sbloccaParziale) {
             console.log('[nexi-void-preauth] /cancels con importo fallita, ritento senza importo...');
             ({ r: response, t: responseText, d: responseData } = await tryCancel(operationId, randomCorrelation(), false));
         }
@@ -323,14 +344,14 @@ const handler: Handler = async (event) => {
                 console.log('[nexi-void-preauth] operationId risolto:', resolved, '(era', operationId + ')');
                 operationId = resolved;
                 ({ r: response, t: responseText, d: responseData } = await tryCancel(operationId, randomCorrelation()));
-                if (!response.ok && importoCents() != null) {
+                if (!response.ok && importoCents() != null && !sbloccaParziale) {
                     ({ r: response, t: responseText, d: responseData } = await tryCancel(operationId, randomCorrelation(), false));
                 }
             }
         }
 
         // If cancel fails, try refund
-        if (!response.ok) {
+        if (!response.ok && !sbloccaParziale) {
             console.log('[nexi-void-preauth] /cancels failed, trying /refunds...');
             const refundCorrelationId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
                 const r = Math.random() * 16 | 0

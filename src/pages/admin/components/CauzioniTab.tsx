@@ -52,6 +52,15 @@ interface Cauzione {
     riuso_copre?: string[]
     /** "Integra la cauzione di €2000.00 (Porsche Macan)" */
     riuso_integra?: string[]
+    // 19/12/2026: fondo cauzione (mig. 20261219_fondo_cauzione).
+    quote_coperte?: Record<string, number> | null
+    trattenuta_da?: string | null
+    /** Quanto resta a fondo per il noleggio successivo (0 = si restituisce tutto). */
+    fondo_trattieni?: number
+    /** "Ferrari (ritiro 05/01/2027)" */
+    fondo_per?: string
+    /** Noleggi aperti coperti da questa cauzione. */
+    fondo_prenotazioni?: string[]
 }
 
 // 27/11/2026: riuso della cauzione (dal sito). Visibile in tabella, scheda e
@@ -67,6 +76,19 @@ const righeRiuso = (c: Cauzione) => (
         {(c.riuso_integra || []).length > 0 && (
             <div className="text-[10px] font-semibold text-cyan-700 dark:text-cyan-400 truncate" title={`Integrazione: si somma a ${(c.riuso_integra || []).join(', ')}`}>
                 Integra la cauzione di {(c.riuso_integra || []).join(', ')}
+            </div>
+        )}
+        {(c.fondo_trattieni || 0) > 0 && (
+            <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 truncate"
+                title="Fondo cauzione: alla restituzione il sistema tiene questa parte per il noleggio successivo e restituisce il resto.">
+                {(c.fondo_trattieni || 0) >= Number(c.importo || 0)
+                    ? `Tutta a fondo per ${c.fondo_per || 'il noleggio successivo'}: non restituire`
+                    : `Da restituire €${(Number(c.importo || 0) - (c.fondo_trattieni || 0)).toFixed(2)} · €${(c.fondo_trattieni || 0).toFixed(2)} restano a fondo per ${c.fondo_per || 'il noleggio successivo'}`}
+            </div>
+        )}
+        {c.trattenuta_da && (
+            <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 truncate">
+                Parte rimasta a fondo da una cauzione precedente
             </div>
         )}
     </>
@@ -287,7 +309,7 @@ export default function CauzioniTab() {
             if (idsCoperte.length > 0) {
                 const { data: rowsCoperte } = await supabase
                     .from('bookings')
-                    .select('id, vehicle_name, dropoff_date')
+                    .select('id, vehicle_name, pickup_date, dropoff_date, status, deposit_amount, booking_details')
                     .in('id', idsCoperte)
                 ;(rowsCoperte || []).forEach(b => { prenCoperte[b.id] = b })
             }
@@ -308,6 +330,29 @@ export default function CauzioniTab() {
                     const a = perIdCauzione[id]
                     return a ? `€${Number(a.importo).toFixed(2)} (${a.vehicles?.display_name || 'cauzione precedente'})` : 'cauzione precedente'
                 })
+                // 19/12/2026: fondo cauzione. Per i noleggi ancora aperti coperti
+                // da questa cauzione serve la quota piu' alta: quella resta, il
+                // resto si restituisce. Stessa regola di dr7_cauzione_da_trattenere.
+                const CHIUSE = ['cancelled', 'annullata', 'completed', 'completata', 'rejected', 'rifiutata']
+                let fondoTrattieni = 0
+                let fondoPer = ''
+                const fondoPrenotazioni: string[] = []
+                for (const id of ((c.prenotazioni_coperte || []) as string[])) {
+                    const b = prenCoperte[id]
+                    if (!b || id === c.riferimento_contratto_id) continue
+                    if (CHIUSE.includes(String(b.status || '').toLowerCase())) continue
+                    const det = (b.booking_details || {}) as Record<string, unknown>
+                    const senza = ['no_deposit', 'vehicle_deposit'].includes(String(det.depositOption || ''))
+                    const richiesta = senza ? 0 : Number(b.deposit_amount ?? det.deposit ?? 0) || 0
+                    const q = Number((c.quote_coperte || {})[id])
+                    const quota = Math.min(Number(c.importo || 0), Number.isFinite(q) && q > 0 ? q : richiesta)
+                    if (quota <= 0) continue
+                    fondoPrenotazioni.push(id)
+                    if (quota > fondoTrattieni) {
+                        fondoTrattieni = quota
+                        fondoPer = `${b.vehicle_name || 'noleggio successivo'} (ritiro ${dataBreve(b.pickup_date)})`
+                    }
+                }
                 const scadenzaDate = new Date(c.scadenza_cauzione)
                 scadenzaDate.setHours(0, 0, 0, 0)
 
@@ -334,6 +379,9 @@ export default function CauzioniTab() {
                     veicolo_targa: c.vehicles?.plate || 'N/A',
                     riuso_copre: riusoCopre,
                     riuso_integra: riusoIntegra,
+                    fondo_trattieni: fondoTrattieni,
+                    fondo_per: fondoPer,
+                    fondo_prenotazioni: fondoPrenotazioni,
                 }
             })
 
@@ -583,9 +631,60 @@ export default function CauzioniTab() {
         }
     }
 
+    // 19/12/2026 (direzione): fondo cauzione. Prima di restituire, la parte
+    // che serve a un noleggio successivo del cliente resta a fondo (diventa
+    // una cauzione a parte) e si restituisce solo il resto.
+    // ok=false: l'operatore ha annullato. nuovaId: la parte rimasta a fondo
+    // (da riunire se la restituzione fallisce). ricalcola: noleggi rimasti
+    // senza cauzione perche' si e' scelto di restituire tutto.
+    const trattieniFondoPrimaDiRestituire = async (cauzione: Cauzione, preauth: boolean): Promise<{ ok: boolean; nuovaId?: string | null; ricalcola?: string[] }> => {
+        const trattieni = Number(cauzione.fondo_trattieni || 0)
+        if (!(trattieni > 0)) return { ok: true }
+        const importo = Number(cauzione.importo || 0)
+        const per = cauzione.fondo_per || 'il noleggio successivo'
+        if (trattieni >= importo) {
+            const tutto = confirm(
+                `Tutta la cauzione di EUR ${importo.toFixed(2)} serve per ${per}.\n\n` +
+                'Restituirla comunque per intero? Quel noleggio restera\' senza cauzione e ne verra\' creata una nuova da incassare.'
+            )
+            return tutto ? { ok: true, ricalcola: cauzione.fondo_prenotazioni || [] } : { ok: false }
+        }
+        const daRestituire = Math.round((importo - trattieni) * 100) / 100
+        const conferma = confirm(
+            `Fondo cauzione: restituire EUR ${daRestituire.toFixed(2)}.\n` +
+            `EUR ${trattieni.toFixed(2)} restano a fondo per ${per}.` +
+            (preauth ? '\n\nSulla carta si sblocca solo la parte da restituire. Se Nexi non accetta lo sblocco parziale, non cambia niente.' : '')
+        )
+        if (!conferma) return { ok: false }
+        const { data: nuovaId, error } = await supabase.rpc('dr7_cauzione_trattieni_a_fondo', { p_cauzione_id: cauzione.id })
+        if (error) {
+            toast.error(`Fondo cauzione: ${error.message}`)
+            return { ok: false }
+        }
+        return { ok: true, nuovaId: (nuovaId as string | null) || null }
+    }
+    const annullaTrattenuta = async (cauzione: Cauzione, nuovaId?: string | null) => {
+        if (!nuovaId) return
+        const { error } = await supabase.rpc('dr7_cauzione_annulla_trattenuta', { p_cauzione_id: cauzione.id, p_nuova_id: nuovaId })
+        if (error) toast.error(`Fondo cauzione non riunito: ${error.message}. Controlla le cauzioni del cliente.`)
+    }
+    const ricalcolaNoleggiScoperti = async (ids?: string[]) => {
+        for (const id of ids || []) {
+            const { error } = await supabase.rpc('dr7_cauzione_ricalcola_prenotazione', { p_booking_id: id })
+            if (error) console.warn('[fondo cauzione] ricalcolo prenotazione', id, error.message)
+        }
+        if ((ids || []).length) toast('Il noleggio successivo ha ora una sua cauzione da incassare', { duration: 6000 })
+    }
+
     const handleMarkRestituita = async (cauzione: Cauzione) => {
+        const fondo = await trattieniFondoPrimaDiRestituire(cauzione, false)
+        if (!fondo.ok) return
         const note = prompt('Note opzionali per la restituzione:')
-        if (note === null) return
+        if (note === null) {
+            await annullaTrattenuta(cauzione, fondo.nuovaId)
+            fetchCauzioni()
+            return
+        }
 
         try {
             const { error } = await supabase.rpc('mark_cauzione_restituita', {
@@ -595,13 +694,18 @@ export default function CauzioniTab() {
 
             if (error) throw error
 
-            toast.success('Cauzione marcata come Restituita')
+            toast.success(fondo.nuovaId
+                ? `Restituiti EUR ${(Number(cauzione.importo || 0) - Number(cauzione.fondo_trattieni || 0)).toFixed(2)}: il resto rimane a fondo`
+                : 'Cauzione marcata come Restituita')
             fireCauzioneEvent(cauzione.id, 'on_cauzione_refunded')
+            await ricalcolaNoleggiScoperti(fondo.ricalcola)
             fetchCauzioni()
         } catch (error: unknown) {
           const _errMsg = error instanceof Error ? error.message : String(error)
             console.error('Error marking restituita:', error)
             toast.error(`Errore: ${_errMsg}`)
+            await annullaTrattenuta(cauzione, fondo.nuovaId)
+            fetchCauzioni()
         }
     }
 
@@ -987,6 +1091,10 @@ export default function CauzioniTab() {
             return
         }
 
+        // 19/12/2026: fondo cauzione (la parte che serve al noleggio successivo resta).
+        const fondo = await trattieniFondoPrimaDiRestituire(cauzione, true)
+        if (!fondo.ok) return
+
         try {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const nexiTransactionId = (cauzione as any).nexi_transaction_id
@@ -1000,7 +1108,11 @@ export default function CauzioniTab() {
                         // eslint-disable-next-line @typescript-eslint/no-explicit-any
                         operationId: (cauzione as any).nexi_operation_id || nexiTransactionId,
                         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        orderId: (cauzione as any).nexi_order_id
+                        orderId: (cauzione as any).nexi_order_id,
+                        // 19/12/2026: fondo cauzione, si sblocca solo la parte da restituire.
+                        parziale: fondo.nuovaId
+                            ? { sblocca: Math.round((Number(cauzione.importo || 0) - Number(cauzione.fondo_trattieni || 0)) * 100) / 100, totale: Number(cauzione.importo || 0) }
+                            : undefined,
                     })
                 })
 
@@ -1021,11 +1133,14 @@ export default function CauzioniTab() {
                 toast.success('Cauzione marcata come sbloccata')
             }
 
+            await ricalcolaNoleggiScoperti(fondo.ricalcola)
             fetchCauzioni()
         } catch (error: unknown) {
           const _errMsg = error instanceof Error ? error.message : String(error)
             console.error('Error marking sbloccata:', error)
             toast.error(`Errore: ${_errMsg}`)
+            await annullaTrattenuta(cauzione, fondo.nuovaId)
+            fetchCauzioni()
         }
     }
 
@@ -1097,6 +1212,10 @@ export default function CauzioniTab() {
             toast.error('Importo non valido')
             return
         }
+
+        // 19/12/2026: fondo cauzione (la parte che serve al noleggio successivo resta).
+        const fondo = await trattieniFondoPrimaDiRestituire(cauzione, true)
+        if (!fondo.ok) return
 
         try {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
