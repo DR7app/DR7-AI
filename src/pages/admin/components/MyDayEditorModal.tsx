@@ -20,8 +20,9 @@ import {
     unisciTurni,
     type TipoTimbratura,
 } from '../../../utils/timbratura'
+import { fusoAl, useFusoOrario } from '../../../utils/fusoOrario'
 
-const ROME_TZ = 'Europe/Rome'
+// 19/12/2026: il fuso viene da Centralina Pro > Fuso orario (default Europe/Rome).
 
 interface Operatore {
     id: string
@@ -57,11 +58,11 @@ function fmtDuration(totalMin: number): string {
 }
 
 function toRomeDate(d: Date = new Date()): string {
-    return d.toLocaleDateString('en-CA', { timeZone: ROME_TZ })
+    return d.toLocaleDateString('en-CA', { timeZone: fusoAl(d) })
 }
 
 function isoToHHMM(iso: string): string {
-    return new Date(iso).toLocaleTimeString('it-IT', { timeZone: ROME_TZ, hour: '2-digit', minute: '2-digit' })
+    return new Date(iso).toLocaleTimeString('it-IT', { timeZone: fusoAl(iso), hour: '2-digit', minute: '2-digit' })
 }
 
 function hhmmToISO(hhmm: string, dateStr: string): string | null {
@@ -74,7 +75,7 @@ function hhmmToISO(hhmm: string, dateStr: string): string | null {
     // Esempio: 08:00 Rome (CEST=UTC+2) -> ISO 06:00 UTC.
     const utcGuess = new Date(Date.UTC(year, month - 1, day, h, m, 0))
     const fmt = new Intl.DateTimeFormat('en-US', {
-        timeZone: ROME_TZ,
+        timeZone: fusoAl(utcGuess),
         year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit', second: '2-digit',
         hour12: false,
@@ -106,6 +107,8 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
     onClose: () => void
     onSaved?: () => void
 }) {
+    // 19/12/2026: ridisegna quando arriva il fuso di Centralina Pro.
+    useFusoOrario()
     const dataRef = data || toRomeDate()
     const [me, setMe] = useState<Operatore | null>(null)
     const [unregistered, setUnregistered] = useState(false)
@@ -452,7 +455,7 @@ export default function MyDayEditorModal({ data, onClose, onSaved }: {
                     <button onClick={onClose} className="text-theme-text-muted text-2xl leading-none hover:text-theme-text-primary min-w-[44px] min-h-[44px] -mr-2">×</button>
                 </div>
                 <p className="text-xs text-theme-text-muted mb-4">
-                    {new Date(dataRef).toLocaleDateString('it-IT', { timeZone: ROME_TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                    {new Date(dataRef).toLocaleDateString('it-IT', { timeZone: fusoAl(dataRef), weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
                 </p>
 
                 {loading && <ScheletroTesto righe={3} />}

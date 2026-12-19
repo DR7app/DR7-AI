@@ -32,6 +32,7 @@ import { erroreModelloNoleggio, fileContrattoNoleggio } from '../../../utils/mod
 import TerritorioSection from './TerritorioSection'
 import CompleannoSection from './CompleannoSection'
 import TimbraturaSedeSection from './TimbraturaSedeSection'
+import FusoOrarioSection from './FusoOrarioSection'
 import NumeroNoCauzioneSection from './NumeroNoCauzioneSection'
 import NumeriScadenzeVeicoliSection from './NumeriScadenzeVeicoliSection'
 import CauzioneScadenzaConfig, { type CauzioneScadenzaHandle } from './CauzioneScadenzaConfig'
@@ -84,7 +85,7 @@ type VehicleRevenueTarget = {
 }
 
 type VistaAllarmi = 'aperti' | 'config'
-type SectionId = 'categorie-fascia' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'p8' | 'p9' | 'p10' | 'p11' | 'p12' | 'catalogo' | 'status-clienti' | 'autisti' | 'allarmi' | 'contratto-modifica' | 'calendario-giornaliero' | 'gestione-multe' | 'gestione-mail-pec' | 'meteo' | 'sito' | 'gestione-otp' | 'fidelity-lavaggio' | 'emtn' | 'cargos' | 'pagamento-rate' | 'territorio' | 'compleanno' | 'timbratura-sede'
+type SectionId = 'categorie-fascia' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'p8' | 'p9' | 'p10' | 'p11' | 'p12' | 'catalogo' | 'status-clienti' | 'autisti' | 'allarmi' | 'contratto-modifica' | 'calendario-giornaliero' | 'gestione-multe' | 'gestione-mail-pec' | 'meteo' | 'sito' | 'gestione-otp' | 'fidelity-lavaggio' | 'emtn' | 'cargos' | 'pagamento-rate' | 'territorio' | 'compleanno' | 'timbratura-sede' | 'fuso-orario'
 
 // Days of the week for opening-hours configs (lavaggio, future noleggio).
 type DayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
@@ -146,6 +147,7 @@ export const SECTIONS: { id: SectionId; title: string }[] = [
   { id: 'status-clienti', title: 'Status Clienti' },
   { id: 'compleanno', title: 'Auguri di compleanno' },
   { id: 'timbratura-sede', title: 'Timbratura in sede' },
+  { id: 'fuso-orario', title: 'Fuso orario' },
   { id: 'autisti', title: 'Autisti' },
   { id: 'sito', title: 'Sito' },
   { id: 'gestione-otp', title: 'Gestione OTP' },
@@ -2835,6 +2837,7 @@ export default function CentralinaProTab() {
             {section === 'territorio' && <TerritorioSection readOnly={isCauzioniViewOnly} />}
             {section === 'compleanno' && <CompleannoSection readOnly={isCauzioniViewOnly} />}
             {section === 'timbratura-sede' && <TimbraturaSedeSection readOnly={isCauzioniViewOnly} />}
+            {section === 'fuso-orario' && <FusoOrarioSection readOnly={isCauzioniViewOnly} />}
             {section === 'emtn' && (
               <>
                 <GlobaleBadge cosa="Le soglie EMTN" />

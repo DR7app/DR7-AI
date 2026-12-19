@@ -9,6 +9,7 @@ import { caricaTimbraturePeriodo, costruisciGiornate, calcolaBustaPaga, giorniDe
 import OperatorProfileModal from './OperatorProfileModal'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { tariffaGiornaliera, type FrequenzaStipendio } from '../../../utils/pagaGiornaliera'
+import { fusoAl, useFusoOrario } from '../../../utils/fusoOrario'
 
 /**
  * PayrollPeriodoView — vista riassuntiva "buste paga del periodo".
@@ -20,9 +21,9 @@ import { tariffaGiornaliera, type FrequenzaStipendio } from '../../../utils/paga
  * Accesso: direzione / developer.
  */
 
-const ROME_TZ = 'Europe/Rome'
+// 19/12/2026: il fuso viene da Centralina Pro > Fuso orario (default Europe/Rome).
 function toRomeDate(d: Date = new Date()): string {
-    return d.toLocaleDateString('en-CA', { timeZone: ROME_TZ })
+    return d.toLocaleDateString('en-CA', { timeZone: fusoAl(d) })
 }
 function fmtMin(min: number): string {
     if (!min || min <= 0) return '0h 00m'
@@ -83,6 +84,8 @@ interface PayrollRow {
 }
 
 export default function PayrollPeriodoView() {
+    // 19/12/2026: ridisegna quando arriva il fuso di Centralina Pro.
+    useFusoOrario()
     const { hasRole, adminEmail } = useAdminRole()
     // 09/09/2026 (richiesta direzione): gli acconti consegnati al collaboratore
     // si vedono qui e si scalano dal totale. Chi non ha la spunta

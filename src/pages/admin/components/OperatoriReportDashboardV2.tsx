@@ -10,6 +10,7 @@ import OperatorProfileModal from './OperatorProfileModal'
 import InviteOperatoreModal from './InviteOperatoreModal'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { contaGiornatePagate, tariffaGiornaliera } from '../../../utils/pagaGiornaliera'
+import { fusoAl, useFusoOrario } from '../../../utils/fusoOrario'
 
 /**
  * OperatoriReportDashboardV2 — dashboard a vista singola "tutto in uno",
@@ -28,9 +29,9 @@ import { contaGiornatePagate, tariffaGiornaliera } from '../../../utils/pagaGior
  *  - Sidebar destra (Azioni Rapide, Alert & Critica, Insight, Download)
  */
 
-const ROME_TZ = 'Europe/Rome'
+// 19/12/2026: il fuso viene da Centralina Pro > Fuso orario (default Europe/Rome).
 function toRomeDate(d: Date = new Date()): string {
-    return d.toLocaleDateString('en-CA', { timeZone: ROME_TZ })
+    return d.toLocaleDateString('en-CA', { timeZone: fusoAl(d) })
 }
 function fmtMin(min: number): string {
     if (!min || min <= 0) return '0h 00m'
@@ -43,7 +44,7 @@ function eur(n: number): string {
 }
 function fmtTime(iso: string | null): string {
     if (!iso) return '—'
-    return new Date(iso).toLocaleTimeString('it-IT', { timeZone: ROME_TZ, hour: '2-digit', minute: '2-digit' })
+    return new Date(iso).toLocaleTimeString('it-IT', { timeZone: fusoAl(iso), hour: '2-digit', minute: '2-digit' })
 }
 const AVATAR_TONES = ['bg-emerald-600', 'bg-blue-600', 'bg-amber-600', 'bg-rose-600', 'bg-violet-600', 'bg-cyan-600', 'bg-fuchsia-600', 'bg-orange-600']
 function avatarTone(seed: string): string {
@@ -214,6 +215,8 @@ interface OperatoriReportDashboardV2Props {
 // PayrollPeriodoView, cosi' anche la Busta Paga e' "solo mia" per Salvatore).
 
 export default function OperatoriReportDashboardV2({ onSwitchView }: OperatoriReportDashboardV2Props = {}) {
+    // 19/12/2026: ridisegna quando arriva il fuso di Centralina Pro.
+    useFusoOrario()
     const { hasRole, adminEmail } = useAdminRole()
     const lowerAdminEmail = (adminEmail || '').toLowerCase()
     const isRestrictedToOwn = REPORT_RESTRICTED_EMAILS.has(lowerAdminEmail)
@@ -771,7 +774,7 @@ export default function OperatoriReportDashboardV2({ onSwitchView }: OperatoriRe
     const pauseMedia = pauseCount > 0 ? Math.round(pauseTotaliOggi / pauseCount) : 0
     const ritardiOggi = todayRows.filter(r => {
         if (!r.entrata) return false
-        const h = new Date(r.entrata).getHours()
+        const h = Number(new Date(r.entrata).toLocaleTimeString('en-GB', { timeZone: fusoAl(r.entrata), hour: '2-digit', hour12: false }))
         return h >= 10 // arbitrario: chi entra dopo le 10
     }).length
 

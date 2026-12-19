@@ -19,6 +19,7 @@ import {
 } from '../../../utils/pauseObbligatorie'
 import { caricaTimbraturePeriodo } from '../../../utils/bustaPaga'
 import { percorsoStorage } from '../../../utils/percorsoStorage'
+import { fusoAl, useFusoOrario } from '../../../utils/fusoOrario'
 
 interface Operatore {
     id: string
@@ -45,15 +46,15 @@ interface DayRow {
     pausa_da_contratto?: boolean
 }
 
-const ROME_TZ = 'Europe/Rome'
+// 19/12/2026: il fuso viene da Centralina Pro > Fuso orario (default Europe/Rome).
 const MS_PER_DAY = 86400000
 
 function toRomeDate(d: Date): string {
-    return d.toLocaleDateString('en-CA', { timeZone: ROME_TZ })
+    return d.toLocaleDateString('en-CA', { timeZone: fusoAl(d) })
 }
 function fmtTime(iso: string | null): string {
     if (!iso) return '—'
-    return new Date(iso).toLocaleTimeString('it-IT', { timeZone: ROME_TZ, hour: '2-digit', minute: '2-digit' })
+    return new Date(iso).toLocaleTimeString('it-IT', { timeZone: fusoAl(iso), hour: '2-digit', minute: '2-digit' })
 }
 function fmtMin(min: number): string {
     if (min === 0) return '—'
@@ -150,6 +151,8 @@ type ViewMode = 'giornaliera' | 'settimanale' | 'mensile' | 'personalizzato'
  *   on own rows. Other rows are read-only.
  */
 export default function RilevazioneOrariTab() {
+    // 19/12/2026: ridisegna quando arriva il fuso di Centralina Pro.
+    useFusoOrario()
     const { hasRole, adminEmail } = useAdminRole()
     // 17/12/2026: solo la direzione scrive gli orari a mano; gli altri timbrano coi pulsanti.
     const correggeOrari = puoCorreggereOrari(adminEmail)
@@ -547,7 +550,7 @@ export default function RilevazioneOrariTab() {
                         <div className="flex-1 min-w-0">
                             <p className="text-sm text-theme-text-secondary">
                                 {correggeOrari
-                                    ? `I tuoi orari del ${new Date(refDate).toLocaleDateString('it-IT', { timeZone: ROME_TZ, weekday: 'long', day: 'numeric', month: 'long' })} — clicca per inserire/modificare`
+                                    ? `I tuoi orari del ${new Date(refDate).toLocaleDateString('it-IT', { timeZone: fusoAl(refDate), weekday: 'long', day: 'numeric', month: 'long' })} — clicca per inserire/modificare`
                                     : 'I tuoi orari di oggi — clicca per timbrare'}
                             </p>
                             <p className="text-xl font-bold text-theme-text-primary">{me.nome} {me.cognome || ''}</p>
@@ -611,9 +614,9 @@ export default function RilevazioneOrariTab() {
                     <div className="flex items-center gap-2">
                         <button onClick={() => shiftRef(-1)} className="px-3 py-1 rounded bg-theme-bg-tertiary text-theme-text-primary">←</button>
                         <span className="text-sm text-theme-text-primary font-semibold min-w-[180px] text-center">
-                            {view === 'giornaliera' && new Date(periodRange.start).toLocaleDateString('it-IT', { timeZone: ROME_TZ, weekday: 'long', day: 'numeric', month: 'long' })}
+                            {view === 'giornaliera' && new Date(periodRange.start).toLocaleDateString('it-IT', { timeZone: fusoAl(periodRange.start), weekday: 'long', day: 'numeric', month: 'long' })}
                             {view === 'settimanale' && `${periodRange.start} → ${periodRange.end}`}
-                            {view === 'mensile' && new Date(periodRange.start).toLocaleDateString('it-IT', { timeZone: ROME_TZ, month: 'long', year: 'numeric' })}
+                            {view === 'mensile' && new Date(periodRange.start).toLocaleDateString('it-IT', { timeZone: fusoAl(periodRange.start), month: 'long', year: 'numeric' })}
                         </span>
                         <button onClick={() => shiftRef(+1)} className="px-3 py-1 rounded bg-theme-bg-tertiary text-theme-text-primary">→</button>
                         <button onClick={() => setRefDate(new Date())} className="text-xs px-3 py-1 rounded bg-theme-bg-tertiary text-theme-text-secondary">Oggi</button>
@@ -937,12 +940,12 @@ export default function RilevazioneOrariTab() {
                                     Con le sole cifre 05/09 non si capiva a che giorno appartenessero
                                     ore e pause, e la domenica non si distingueva. */}
                                 {periodRange.days.map(d => {
-                                    const giorno = new Date(d).toLocaleDateString('it-IT', { timeZone: ROME_TZ, weekday: 'short' })
+                                    const giorno = new Date(d).toLocaleDateString('it-IT', { timeZone: fusoAl(d), weekday: 'short' })
                                     const domenica = new Date(`${d}T12:00:00`).getDay() === 0
                                     return (
                                         <th key={d} className="text-center px-2 py-2 text-xs">
                                             <span className={`block text-[10px] uppercase ${domenica ? 'text-rose-400' : 'text-theme-text-muted'}`}>{giorno}</span>
-                                            {new Date(d).toLocaleDateString('it-IT', { timeZone: ROME_TZ, day: '2-digit', month: '2-digit' })}
+                                            {new Date(d).toLocaleDateString('it-IT', { timeZone: fusoAl(d), day: '2-digit', month: '2-digit' })}
                                         </th>
                                     )
                                 })}
@@ -1036,7 +1039,7 @@ function DailyOperatorDetail({
     const fmtFull = (iso: string | null) => {
         if (!iso) return '—'
         return new Date(iso).toLocaleTimeString('it-IT', {
-            timeZone: ROME_TZ,
+            timeZone: fusoAl(iso),
             hour: '2-digit', minute: '2-digit', second: '2-digit',
         })
     }
@@ -1047,7 +1050,7 @@ function DailyOperatorDetail({
         const d = new Date(iso)
         if (isNaN(d.getTime())) return null
         // Convert to Rome local time.
-        const rome = new Date(d.toLocaleString('en-US', { timeZone: ROME_TZ }))
+        const rome = new Date(d.toLocaleString('en-US', { timeZone: fusoAl(d) }))
         return rome.getHours() * 60 + rome.getMinutes()
     }
     const TOTAL_MIN = 24 * 60
@@ -1056,7 +1059,7 @@ function DailyOperatorDetail({
     // (non a mezzanotte): cosi' la timeline rappresenta veramente le
     // ore lavorate al momento dello sguardo.
     const nowMinRome = (() => {
-        const rome = new Date(new Date().toLocaleString('en-US', { timeZone: ROME_TZ }))
+        const rome = new Date(new Date().toLocaleString('en-US', { timeZone: fusoAl() }))
         return rome.getHours() * 60 + rome.getMinutes()
     })()
     const uscitaMin = minOfDay(row.uscita)
@@ -1568,7 +1571,7 @@ export function MyDayEditorModal({ operatore, data, onClose, onSaved }: {
             // 19/12/2026: piu' turni nel giorno = il tempo tra i turni si mostra come pausa.
             const list = unisciTurni((entries || []) as { id: string; tipo: string; timestamp: string }[])
 
-            const isoToHHMM = (iso: string) => new Date(iso).toLocaleTimeString('it-IT', { timeZone: ROME_TZ, hour: '2-digit', minute: '2-digit' })
+            const isoToHHMM = (iso: string) => new Date(iso).toLocaleTimeString('it-IT', { timeZone: fusoAl(iso), hour: '2-digit', minute: '2-digit' })
 
             const e = list.find(x => x.tipo === 'entrata')
             if (e) setEntrata(isoToHHMM(e.timestamp))
@@ -1619,7 +1622,7 @@ export function MyDayEditorModal({ operatore, data, onClose, onSaved }: {
         const [year, month, day] = dateStr.split('-').map(Number)
         const utcGuess = new Date(Date.UTC(year, month - 1, day, h, m, 0))
         const fmt = new Intl.DateTimeFormat('en-US', {
-            timeZone: ROME_TZ,
+            timeZone: fusoAl(utcGuess),
             year: 'numeric', month: '2-digit', day: '2-digit',
             hour: '2-digit', minute: '2-digit', second: '2-digit',
             hour12: false,
@@ -1698,7 +1701,7 @@ export function MyDayEditorModal({ operatore, data, onClose, onSaved }: {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
             <div className="bg-theme-bg-secondary rounded-lg border border-theme-border max-w-lg w-full p-6 max-h-[90vh] overflow-auto" onClick={e => e.stopPropagation()}>
                 <h3 className="text-xl font-semibold text-theme-text-primary mb-1">I miei orari — {operatore.nome} {operatore.cognome || ''}</h3>
-                <p className="text-xs text-theme-text-muted mb-4">{new Date(data).toLocaleDateString('it-IT', { timeZone: ROME_TZ, weekday: 'long', day: 'numeric', month: 'long' })}</p>
+                <p className="text-xs text-theme-text-muted mb-4">{new Date(data).toLocaleDateString('it-IT', { timeZone: fusoAl(data), weekday: 'long', day: 'numeric', month: 'long' })}</p>
 
                 {loading ? (
                     <ScheletroTesto righe={4} />

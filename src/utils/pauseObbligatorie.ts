@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient'
+import { fusoAl } from './fusoOrario'
 
 /**
  * Pause obbligatorie da contratto (operatore_contratto.pause_config).
@@ -32,7 +33,7 @@ import { supabase } from '../supabaseClient'
  *     (0 = Domenica … 6 = Sabato, stessa numerazione di Date.getDay())
  */
 
-const ROME_TZ = 'Europe/Rome'
+// 19/12/2026: il fuso viene da Centralina Pro > Fuso orario (default Europe/Rome).
 
 export interface PauseFascia { da?: string; a?: string }
 
@@ -236,7 +237,7 @@ export function isoToRomeMinuti(iso: string): number {
     const d = new Date(iso)
     if (Number.isNaN(d.getTime())) return -1
     const parts = new Intl.DateTimeFormat('en-GB', {
-        timeZone: ROME_TZ, hour: '2-digit', minute: '2-digit', hour12: false,
+        timeZone: fusoAl(d), hour: '2-digit', minute: '2-digit', hour12: false,
     }).formatToParts(d)
     const h = Number(parts.find(p => p.type === 'hour')?.value ?? NaN)
     const m = Number(parts.find(p => p.type === 'minute')?.value ?? NaN)
@@ -340,7 +341,7 @@ export function romeHHMMToISO(hhmm: string, dataISO: string): string | null {
     // reale di Europe/Rome per quell'istante (gestisce ora legale/solare).
     const utcGuess = new Date(Date.UTC(year, month - 1, day, Math.floor(minuti / 60), minuti % 60, 0))
     const fmt = new Intl.DateTimeFormat('en-US', {
-        timeZone: ROME_TZ,
+        timeZone: fusoAl(utcGuess),
         year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit', second: '2-digit',
         hour12: false,
