@@ -6,8 +6,9 @@
  * Sardinia where major roads follow the coast and the SS-131.
  */
 
-/** Approximate coordinates for DR7 Viale Marconi 229, 09131 Cagliari CA. */
-export const DR7_OFFICE_COORDS = { lat: 39.2231, lon: 9.1374 } as const
+/** Exact coordinates (19/12/2026) for DR7 Viale Marconi 229, 09131 Cagliari CA. */
+// 19/12/2026 (direzione): posizione esatta della sede, tutto si calcola da qui.
+export const DR7_OFFICE_COORDS = { lat: 39.242085, lon: 9.152334 } as const
 
 /** Multiplier converting great-circle km to road km. */
 const ROAD_FACTOR = 1.3

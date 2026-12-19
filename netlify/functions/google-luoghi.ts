@@ -25,7 +25,8 @@ import { requireAuth } from './require-auth'
 const API_KEY = process.env.GOOGLE_MAPS_API_KEY || ''
 
 /** Il centro su cui pesare la ricerca: ufficio DR7, Viale Marconi 229. */
-const CENTRO = { lat: 39.2231, lon: 9.1374 }
+// 19/12/2026: posizione esatta della sede DR7.
+const CENTRO = { lat: 39.242085, lon: 9.152334 }
 /** Raggio del biasing, in metri: tutta l'area di Cagliari e dintorni. */
 const RAGGIO_M = 50000
 
