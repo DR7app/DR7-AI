@@ -710,7 +710,7 @@ type AutomationsConfig = {
   prevendite_codice_sconto_attivo?: boolean
   /** Periodi in cui le prenotazioni LAVAGGIO sono BLOCCATE: il sito non
    *  permette di prenotare in quelle date. Vuoto = nessun blocco. */
-  carwash_block_ranges?: { from: string; to: string; message?: string }[]
+  carwash_block_ranges?: { from: string; to: string; message?: string; weekdays?: number[] }[]
   /** Lista regole di cancellazione, valutate per `daysUntilPickup` discendente.
    *  Vince la prima regola attiva con `min_days_notice <= daysUntilPickup`. */
   cancellation_rules: CancellationRule[]
@@ -8042,7 +8042,7 @@ function AutomazioniSection({
             Blocco prenotazioni lavaggio
           </h3>
           <p className="text-[12px] text-[#3a3a3c] leading-relaxed pl-8">
-            Periodi in cui il sito NON permette di prenotare lavaggi (ferie, eventi, agenda piena). Le date comprese tra <b>Dal</b> e <b>Al</b> (incluse) vengono bloccate. Nessun periodo = nessun blocco.
+            Periodi in cui il sito NON permette di prenotare lavaggi (ferie, eventi, agenda piena). Le date comprese tra <b>Dal</b> e <b>Al</b> (incluse) vengono bloccate. Se scegli dei giorni della settimana, nel periodo si bloccano solo quelli (es. ogni lunedi' per un anno). Nessun giorno scelto = tutti i giorni. Nessun periodo = nessun blocco.
           </p>
         </header>
         <div className="p-5 space-y-3">
@@ -8063,6 +8063,25 @@ function AutomazioniSection({
                 className="w-full bg-theme-bg-secondary border border-theme-border rounded-lg px-2 py-1.5 text-[13px] text-theme-text-primary focus:outline-none focus:ring-2 focus:ring-[#ff3b30]/40" />
               <button type="button" onClick={() => update({ carwash_block_ranges: (automations.carwash_block_ranges || []).filter((_, j) => j !== i) })}
                 className="text-red-500 hover:text-red-600 text-xl leading-none px-2" title="Rimuovi periodo">&times;</button>
+              {/* 19/12/2026 (direzione): giorni della settimana da bloccare nel periodo. Nessuno = tutti. */}
+              <div className="sm:col-span-4 flex flex-wrap items-center gap-1.5 pb-2 border-b border-theme-border">
+                <span className="text-[12px] text-theme-text-secondary mr-1">
+                  {(r.weekdays || []).length === 0 ? 'Tutti i giorni' : 'Solo:'}
+                </span>
+                {([[1, 'Lun'], [2, 'Mar'], [3, 'Mer'], [4, 'Gio'], [5, 'Ven'], [6, 'Sab'], [0, 'Dom']] as const).map(([d, nome]) => {
+                  const scelto = (r.weekdays || []).includes(d)
+                  return (
+                    <button key={d} type="button"
+                      onClick={() => update({ carwash_block_ranges: (automations.carwash_block_ranges || []).map((x, j) => {
+                        if (j !== i) return x
+                        const giorni = x.weekdays || []
+                        return { ...x, weekdays: scelto ? giorni.filter(g => g !== d) : [...giorni, d].sort() }
+                      }) })}
+                      className={`px-2.5 py-1 rounded-md text-[12px] font-semibold border ${scelto ? 'bg-[#ff3b30] border-[#ff3b30] text-white' : 'bg-theme-bg-secondary border-theme-border text-theme-text-primary hover:border-[#ff3b30]/60'}`}
+                    >{nome}</button>
+                  )
+                })}
+              </div>
             </div>
           ))}
           <button type="button"

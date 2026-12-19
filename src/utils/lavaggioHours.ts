@@ -90,14 +90,18 @@ export const lavaggioHoursPronto: Promise<void> = new Promise((r) => { segnalaPr
         const lh = leggi('business_lavaggio') ?? leggi('main')
         const periodi = (id: string) => {
             const b = righe.find(r => r.id === id)?.blocchi
-            return Array.isArray(b) ? (b as { from?: string; to?: string; message?: string }[]) : null
+            return Array.isArray(b) ? (b as { from?: string; to?: string; message?: string; weekdays?: unknown }[]) : null
         }
         PERIODI_BLOCCO = (periodi('business_lavaggio') ?? periodi('main') ?? [])
             .filter((r) => r && r.from && r.to)
             .map((r, i) => ({
                 id: `periodo_${i}`,
                 from: String(r.from), to: String(r.to),
-                weekdays: [], start: '', end: '',
+                // 19/12/2026 (direzione): un periodo puo' bloccare solo alcuni
+                // giorni della settimana (es. ogni lunedi' per un anno).
+                // Vuoto = tutti i giorni, come prima.
+                weekdays: Array.isArray(r.weekdays) ? r.weekdays.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6) : [],
+                start: '', end: '',
                 note: r.message ? String(r.message) : 'Prenotazioni bloccate',
                 active: true,
             }))
