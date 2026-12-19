@@ -27,10 +27,17 @@ export function emailMittente(supabase: SupabaseClient, headers: Record<string, 
 
 export async function segnaMittente(supabase: SupabaseClient, headers: Record<string, string | undefined>, requestId: string): Promise<void> {
   try {
-    const email = await emailMittente(supabase, headers)
+    // 19/12/2026: al massimo 2 secondi, poi la firma parte senza mittente.
+    const email = await Promise.race([
+      emailMittente(supabase, headers),
+      new Promise<null>(r => setTimeout(() => r(null), 2000)),
+    ])
     if (!email) return
-    const { error } = await supabase.from('signature_requests').update({ inviato_da_email: email }).eq('id', requestId)
-    if (error) console.warn('[mittenteFirma] mittente non salvato:', error.message)
+    const esito = await Promise.race([
+      supabase.from('signature_requests').update({ inviato_da_email: email }).eq('id', requestId).then(r => r.error),
+      new Promise<{ message: string }>(r => setTimeout(() => r({ message: 'tempo scaduto' }), 3000)),
+    ])
+    if (esito) console.warn('[mittenteFirma] mittente non salvato:', esito.message)
   } catch (e) {
     console.warn('[mittenteFirma] mittente non salvato:', e instanceof Error ? e.message : e)
   }

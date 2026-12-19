@@ -30,8 +30,13 @@ export function installaMittenteFirma(): void {
     try {
       const headers = new Headers(init?.headers)
       if (!headers.has('Authorization')) {
-        const { data } = await supabase.auth.getSession()
-        const token = data.session?.access_token
+        // 19/12/2026: mai aspettare la sessione piu' di 2 secondi. Il mittente e'
+        // solo per la cartella "Inviati": l'invio del contratto non si blocca mai.
+        const sessione = await Promise.race([
+          supabase.auth.getSession().then(r => r.data.session).catch(() => null),
+          new Promise<null>(r => setTimeout(() => r(null), 2000)),
+        ])
+        const token = sessione?.access_token
         if (token) {
           headers.set('Authorization', `Bearer ${token}`)
           return originale(input as RequestInfo, { ...init, headers })
