@@ -385,6 +385,22 @@ export default function CauzioniTab() {
                 }
             })
 
+            // 19/12/2026: il calcolo vero della parte da tenere a fondo e' nel
+            // database (dr7_cauzione_da_trattenere): conta anche i noleggi gia'
+            // riconsegnati ma ancora entro la loro scadenza e somma quelli
+            // sovrapposti. Se la funzione non risponde resta la stima sopra.
+            const conCopertura = formattedData.filter((c: Cauzione) =>
+                (c.prenotazioni_coperte || []).length > 0 && !['Restituita', 'Sbloccata', 'Danno'].includes(c.stato))
+            await Promise.all(conCopertura.map(async (c: Cauzione) => {
+                const { data: tr, error: trErr } = await supabase.rpc('dr7_cauzione_da_trattenere', { p_cauzione_id: c.id })
+                if (trErr) return
+                const riga = Array.isArray(tr) ? tr[0] : null
+                const b = riga?.booking_id ? prenCoperte[riga.booking_id] : null
+                c.fondo_trattieni = riga ? Number(riga.trattieni) || 0 : 0
+                c.fondo_per = b ? `${b.vehicle_name || 'noleggio coperto'} (riconsegna ${dataBreve(b.dropoff_date)})` : (c.fondo_per || '')
+                c.fondo_prenotazioni = (c.prenotazioni_coperte || []).filter(id => id !== c.riferimento_contratto_id)
+            }))
+
             setCauzioni(formattedData)
         } catch (error: unknown) {
           const _errMsg = error instanceof Error ? error.message : String(error)
