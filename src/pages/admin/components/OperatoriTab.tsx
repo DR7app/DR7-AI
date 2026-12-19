@@ -12,6 +12,7 @@ import ContrattiOperatoreView from './ContrattiOperatoreView'
 import { useAdminRole } from '../../../hooks/useAdminRole'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { percorsoStorage } from '../../../utils/percorsoStorage'
+import { authFetch } from '../../../utils/authFetch'
 
 // 2026-05-18: Rilevazione Orari spostata DENTRO Operatori (sub-view).
 // Prima era una top-level tab "Rilevazione Orari" — ora vive insieme
@@ -821,6 +822,34 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
     }
   }
 
+  // 19/12/2026 (direzione): "l'email l'ho creata io tempo fa ma non posso
+  // cambiarla". E' l'email di accesso: la cambia il server in account,
+  // admins e operatori_persone insieme (change-operator-email).
+  async function cambiaEmailOperatore(admin: Admin, value: string) {
+    const nuova = value.trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nuova)) { toast.error('Email non valida'); return }
+    if (nuova === (admin.email || '').toLowerCase()) return
+    if (!window.confirm(`Cambiare l'email di accesso di ${admin.nome || admin.email} in ${nuova}?\n\nDa ora entrerà con la nuova email e la stessa password.`)) return
+    if (updateFieldLockRef.current) return
+    updateFieldLockRef.current = true
+    try {
+      const res = await authFetch('/.netlify/functions/change-operator-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminId: admin.id, email: nuova }),
+      })
+      const dati = await res.json().catch(() => ({} as { error?: string; avvisi?: string[]; accesso?: boolean }))
+      if (!res.ok) { toast.error('Email non cambiata: ' + (dati?.error || `errore ${res.status}`), { duration: 8000 }); return }
+      setAdmins(prev => prev.map(a => a.id === admin.id ? { ...a, email: nuova } : a))
+      logAdminAction('operatore_email_cambiata', 'admin', admin.id, { da: admin.email, a: nuova })
+      if (dati?.avvisi?.length) toast.error('Email cambiata, ma: ' + dati.avvisi.join('; '), { duration: 10000 })
+      else if (dati?.accesso === false) toast.success('Email cambiata. Questo operatore non aveva ancora un account di accesso.', { duration: 8000 })
+      else toast.success('Email cambiata: da ora accede con la nuova email')
+    } finally {
+      updateFieldLockRef.current = false
+    }
+  }
+
   // ─── Foto profilo operatore ─────────────────────────────────────────────
   // La foto sta su operatori_persone.avatar_url (bucket `operator-avatars`),
   // la stessa colonna che leggono Rilevazione Orari, Report Operatori, Payroll
@@ -1166,6 +1195,7 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 text-xs">
                 <ProfileFieldEditable key={`nome-${selected.id}`} label="Nome e cognome" value={selected.nome}  placeholder="Nome e cognome"                canEdit={canEditOperators} onSave={(v) => rinominaOperatore(selected, v)} />
+                <ProfileFieldEditable key={`email-${selected.id}`} label="Email di accesso" value={selected.email} placeholder="nome@esempio.it" canEdit={canEditOperators} onSave={(v) => cambiaEmailOperatore(selected, v)} />
                 <ProfileFieldEditable label="Sede"            value={selected.sede}             placeholder="es. Cagliari"                  canEdit={canEditOperators} onSave={(v) => updateOperatorField(selected.id, 'sede', v)} />
                 <ProfileFieldEditable label="Reparto"         value={selected.reparto}          placeholder="es. Direzione"                 canEdit={canEditOperators} onSave={(v) => updateOperatorField(selected.id, 'reparto', v)} />
                 <ProfileFieldEditable label="Tipo rapporto"   value={selected.tipo_rapporto}    placeholder="Dipendente / Collaboratore…"   canEdit={canEditOperators} onSave={(v) => updateOperatorField(selected.id, 'tipo_rapporto', v)} />
