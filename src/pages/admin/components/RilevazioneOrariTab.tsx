@@ -3,6 +3,7 @@ import { ScheletroTabella, ScheletroTesto } from '../../../components/Scheletro'
 import toast from 'react-hot-toast'
 import { supabase } from '../../../supabaseClient'
 import { useAdminRole } from '../../../hooks/useAdminRole'
+import StraordinariDaApprovare from './StraordinariDaApprovare'
 import { puoCorreggereOrari, unisciTurni, unisciTurniPerGiorno } from '../../../utils/timbratura'
 import TimbraModal from './MyDayEditorModal'
 import Button from './Button'
@@ -533,6 +534,9 @@ export default function RilevazioneOrariTab() {
                     <Button variant="secondary" onClick={downloadCsv}>Scarica CSV</Button>
                 </div>
             </div>
+
+            {/* 21/12/2026: straordinari oltre l'orario, da accettare (solo direzione). */}
+            {correggeOrari && <StraordinariDaApprovare puoDecidere={correggeOrari} />}
 
             {/* Self profile card — theme-aware (bg-theme-bg-secondary) per
                 seguire il tema globale; accento DR7-gold sul bordo per

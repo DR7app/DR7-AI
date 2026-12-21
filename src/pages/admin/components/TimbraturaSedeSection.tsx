@@ -52,6 +52,8 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
   const [lat, setLat] = useState('')
   const [lng, setLng] = useState('')
   const [raggio, setRaggio] = useState('10')
+  // 21/12/2026: ritardo del promemoria WhatsApp (migrazione 20261221_orari_operatori). null = colonna assente.
+  const [ritardo, setRitardo] = useState<string | null>(null)
   // 21/12/2026: ultime timbrature rifiutate (tabella timbratura_rifiuti, migrazione 20261221).
   const [rifiuti, setRifiuti] = useState<Rifiuto[]>([])
 
@@ -65,6 +67,9 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
         setLng(r.sede_lng != null ? String(r.sede_lng) : '')
         setRaggio(String(r.raggio_m))
         setAttiva(true)
+        const { data: rit, error: errRit } = await supabase
+          .from('timbratura_regole').select('promemoria_ritardo_min').eq('id', 'main').maybeSingle()
+        if (!errRit && rit) setRitardo(String((rit as { promemoria_ritardo_min: number | null }).promemoria_ritardo_min ?? 5))
         const { data } = await supabase
           .from('timbratura_rifiuti')
           .select('id, operatore, rete, distanza_m, precisione_m, motivo, creato_il')
@@ -148,6 +153,12 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
       if (error) throw error
       if (!data?.length) { toast.error('Salvataggio non riuscito: solo la direzione può cambiare queste regole.'); return }
       setRaggio(String(r))
+      if (ritardo !== null) {
+        const minuti = Math.min(240, Math.max(0, Math.round(numero(ritardo || '0'))))
+        const { error: errRit } = await supabase.from('timbratura_regole').update({ promemoria_ritardo_min: minuti }).eq('id', 'main')
+        if (errRit) throw errRit
+        setRitardo(String(minuti))
+      }
       toast.success('Timbratura in sede salvata')
     } catch (e) {
       toast.error('Errore: ' + ((e as { message?: string })?.message || 'riprova'))
@@ -271,6 +282,12 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
             <span className="block text-xs font-medium text-theme-text-secondary mb-1">Raggio massimo (metri)</span>
             <input type="text" inputMode="numeric" value={raggio} disabled={readOnly} onChange={e => setRaggio(e.target.value.replace(/\D/g, ''))} className={inputCls} />
           </label>
+          {ritardo !== null && (
+            <label className="block">
+              <span className="block text-xs font-medium text-theme-text-secondary mb-1">Promemoria WhatsApp: minuti dopo inizio/fine orario</span>
+              <input type="text" inputMode="numeric" value={ritardo} disabled={readOnly} onChange={e => setRitardo(e.target.value.replace(/\D/g, ''))} className={inputCls} />
+            </label>
+          )}
         </div>
         {!readOnly && (
           <button onClick={usaMiaPosizione} disabled={lavoro !== null} className={btnSec}>

@@ -34,6 +34,8 @@ import { caricaAccontiPeriodo, totaleAcconti, vedeTuttiGliAcconti, type AccontoB
 import MoneyInput from '../../../components/MoneyInput'
 import { percorsoStorage } from '../../../utils/percorsoStorage'
 import { OPZIONI_FREQUENZA, normalizzaFrequenza, suffissoFrequenza, campoPagaGiornaliera, type FrequenzaStipendio } from '../../../utils/pagaGiornaliera'
+import OrarioLavoroSection from './OrarioLavoroSection'
+import { caricaOrari, caricaDecisioni, limitiDelGiorno } from '../../../utils/orarioLavoro'
 import { caricaTimbraturePeriodo, costruisciGiornate, calcolaBustaPaga, type GiornataBustaPaga } from '../../../utils/bustaPaga'
 
 interface Operatore {
@@ -248,7 +250,13 @@ export default function OperatorProfileModal({
         // della settimana configurati — prima veniva applicata a tutti i giorni
         // anche quando il contratto la prevedeva solo, es., dal lunedi al venerdi.
         // Modello PER-FASCIA (#32): combina pause a mano e fasce di contratto.
-        const breakdowns: DayBreakdown[] = costruisciGiornate(entries, range.days, pauseConfig)
+        // 21/12/2026: ore dentro l'orario di lavoro, straordinario solo se accettato.
+        const [orari, decisioni] = await Promise.all([
+            caricaOrari([operatore.id]),
+            caricaDecisioni(range.start, range.end, [operatore.id]),
+        ])
+        const breakdowns: DayBreakdown[] = costruisciGiornate(entries, range.days, pauseConfig,
+            d => limitiDelGiorno(orari, decisioni, operatore.id, d))
         setDays(breakdowns)
         setLoading(false)
     }, [operatore.id, range.start, range.end, range.days, pauseConfig])
@@ -400,6 +408,9 @@ export default function OperatorProfileModal({
                     <KpiCard label="Pausa Media" value={stats.avgPausa > 0 ? `${stats.avgPausa} min` : '—'} tone="muted" />
                     <KpiCard label="Pausa Max" value={stats.maxPausa > 0 ? `${stats.maxPausa} min` : '—'} sub={stats.giornoMaxPause ? fmtGiorno(stats.giornoMaxPause.data) : ''} tone="muted" />
                 </div>
+
+                {/* 21/12/2026: orario di lavoro + promemoria timbratura */}
+                <OrarioLavoroSection operatoreId={operatore.id} puoModificare={correggeOrari} />
 
                 {/* Trend chart */}
                 <div className="px-4 sm:px-6 pb-3 sm:pb-4">

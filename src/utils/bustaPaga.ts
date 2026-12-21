@@ -26,6 +26,7 @@ import { fetchAllRows } from './fetchAllRows'
 import { pausaObbligatoriaDelGiorno, combinaPauseGiorno, type PauseConfig } from './pauseObbligatorie'
 import { tariffaGiornaliera, contaGiornatePagate, type FrequenzaStipendio } from './pagaGiornaliera'
 import { unisciTurni } from './timbratura'
+import { dentroOrario, minutiSemplici, type LimitiGiorno } from './orarioLavoro'
 
 export interface TimbraturaBustaPaga {
     id?: string
@@ -42,6 +43,8 @@ export interface GiornataBustaPaga {
     pauseWindows: { start: string; end: string | null; durMin: number }[]
     minutiLavorati: number
     minutiPausa: number
+    /** 21/12/2026: minuti oltre la fine dell'orario non (ancora) accettati: non pagati. */
+    minutiOltreOrario?: number
 }
 
 export interface ContrattoBustaPaga {
@@ -131,7 +134,9 @@ export async function caricaTimbraturePeriodo(
 export function costruisciGiornate(
     timbrature: TimbraturaBustaPaga[],
     giorni: string[],
-    pauseConfig: PauseConfig | null | undefined
+    pauseConfig: PauseConfig | null | undefined,
+    // 21/12/2026: orario dell'operatore (orarioLavoro.ts). Assente = come prima.
+    limitiDelGiorno?: (data: string) => LimitiGiorno | null
 ): GiornataBustaPaga[] {
     const byDay = new Map<string, TimbraturaBustaPaga[]>()
     for (const e of timbrature) {
@@ -141,7 +146,14 @@ export function costruisciGiornate(
     return giorni.map(d => {
         const pausaObbl = pausaObbligatoriaDelGiorno(pauseConfig ?? null, d)
         // 19/12/2026: piu' turni nel giorno = il tempo tra i turni conta come pausa.
-        const dayEntries = unisciTurni(byDay.get(d) || [])
+        const uniti = unisciTurni(byDay.get(d) || [])
+        // 21/12/2026: timbrature portate dentro l'orario (prima dell'inizio conta
+        // dall'inizio, oltre la fine solo se lo straordinario e' accettato).
+        const limiti = limitiDelGiorno ? limitiDelGiorno(d) : null
+        const dayEntries = dentroOrario(uniti, limiti)
+        const minutiOltreOrario = limiti && limiti.fine
+            ? Math.max(0, minutiSemplici(dentroOrario(uniti, { inizio: limiti.inizio, fine: null })) - minutiSemplici(dayEntries))
+            : 0
         let entrata: string | null = null
         let uscita: string | null = null
         const pauseStarts: string[] = []
@@ -177,7 +189,7 @@ export function costruisciGiornate(
             // Pause a mano sempre scalate; contratto non-sovrapposto solo se non pagato.
             minutiLavorati = Math.max(0, lordo - combo.scalateMin)
         }
-        return { data: d, entrata, uscita, pauseWindows: displayWindows, minutiLavorati, minutiPausa: combo.mostrateMin }
+        return { data: d, entrata, uscita, pauseWindows: displayWindows, minutiLavorati, minutiPausa: combo.mostrateMin, minutiOltreOrario }
     })
 }
 

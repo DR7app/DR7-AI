@@ -2638,6 +2638,9 @@ const PRO_MESSAGE_CATEGORIES: { label: string; templates: ProTemplateDef[] }[] =
       { key: 'pro_promemoria_elicottero',    label: 'Promemoria Tour Elicottero', description: 'Promemoria al cliente 24h prima del tour in elicottero (var: {nome})' },
       { key: 'pro_promemoria_lavaggio',      label: 'Promemoria Lavaggio',        description: 'Promemoria al cliente il giorno prima dell\'appuntamento di lavaggio (var: {nome})' },
       { key: 'pro_promemoria_autista',       label: 'Promemoria Servizio Autista', description: 'Promemoria all\'autista 12h prima della corsa straordinaria (var: {nome})' },
+      // 21/12/2026: all'operatore che non timbra (scheda operatore > Orario di lavoro).
+      { key: 'pro_promemoria_timbratura_entrata', label: 'Promemoria Timbratura Entrata', description: 'All\'operatore se all\'inizio del suo orario non ha timbrato l\'entrata (var: {nome}, {ora})' },
+      { key: 'pro_promemoria_timbratura_uscita',  label: 'Promemoria Timbratura Uscita',  description: 'All\'operatore se alla fine del suo orario non ha timbrato l\'uscita (var: {nome}, {ora})' },
       { key: 'pro_uscita_cliente',           label: 'Conferma Transfer Cliente',  description: 'Conferma al cliente della corsa straordinaria / transfer, con nome autista (var: {nome}, {autista}, {veicolo}, {data_ritiro}, {ora_ritiro}, {luogo_ritiro}, {luogo_riconsegna})' },
     ],
   },

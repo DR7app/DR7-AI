@@ -5,6 +5,7 @@ import { useAdminRole } from '../../../hooks/useAdminRole'
 import { REPORT_RESTRICTED_EMAILS } from '../../../utils/reportAccess'
 import { caricaAccontiPeriodo, totaleAcconti, vedeTuttiGliAcconti, type AccontoBustaPaga } from '../../../utils/accontiBustaPaga'
 import { fetchPauseConfigAttive } from '../../../utils/pauseObbligatorie'
+import { caricaOrari, caricaDecisioni, limitiDelGiorno } from '../../../utils/orarioLavoro'
 import { caricaTimbraturePeriodo, costruisciGiornate, calcolaBustaPaga, giorniDelPeriodo, type TimbraturaBustaPaga } from '../../../utils/bustaPaga'
 import OperatorProfileModal from './OperatorProfileModal'
 import DateRangeFilter from '../../../components/DateRangeFilter'
@@ -196,6 +197,10 @@ export default function PayrollPeriodoView() {
             setAccontiNonAbbinati(acconti.nonAbbinati.length)
             setAccontiFonte(acconti.fonte)
 
+            // 21/12/2026: orari di lavoro e straordinari accettati (orarioLavoro.ts).
+            const opIds = opList.map(o => o.id)
+            const [orari, decisioni] = await Promise.all([caricaOrari(opIds), caricaDecisioni(from, to, opIds)])
+
             // 5. Calcolo per ogni operatore
             const result: PayrollRow[] = opList.map(op => {
                 const c = contractByOp.get(op.id) || null
@@ -206,7 +211,8 @@ export default function PayrollPeriodoView() {
                 // settimana spezzata a fine mese (2026-06-01), contratto a giornata
                 // (21/10/2026). Prima qui c'era una copia del calcolo che arrotondava
                 // i minuti in modo diverso dal dettaglio.
-                const giornate = costruisciGiornate(entriesByOp.get(op.id) || [], giorni, pauseCfgByOp.get(op.id))
+                const giornate = costruisciGiornate(entriesByOp.get(op.id) || [], giorni, pauseCfgByOp.get(op.id),
+                    d => limitiDelGiorno(orari, decisioni, op.id, d))
                 const calc = calcolaBustaPaga(giornate, c, Number(op.ore_a_recuperare_min || 0))
                 const { minLavorati: totalMinLav, minOrdinari, minStraord, pagaOrd, pagaStraord, correzione, totale, oraria } = calc
                 const accontiRighe = acconti.perOperatore.get(op.id) || []
