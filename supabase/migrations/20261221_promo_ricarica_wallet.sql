@@ -22,7 +22,8 @@ ALTER TABLE public.promozioni ALTER COLUMN noleggio_al DROP NOT NULL;
 ALTER TABLE public.promozioni DROP CONSTRAINT IF EXISTS promozioni_tipo_chk;
 ALTER TABLE public.promozioni ADD CONSTRAINT promozioni_tipo_chk CHECK (
   (tipo = 'noleggio' AND noleggio_dal IS NOT NULL AND noleggio_al IS NOT NULL)
-  OR (tipo = 'ricarica_wallet' AND ricarica_importo > 0 AND ricarica_credito >= ricarica_importo)
+  OR (tipo = 'ricarica_wallet' AND coalesce(ricarica_importo, 0) > 0
+      AND coalesce(ricarica_credito, 0) >= ricarica_importo)
 );
 
 -- Ricariche gia' pagate con questa promozione (per i posti limitati).
