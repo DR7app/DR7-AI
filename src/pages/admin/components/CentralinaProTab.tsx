@@ -7486,7 +7486,7 @@ function DR7ClubSection({
           DR7 Club
         </h2>
         <p className="text-[14px] text-theme-text-secondary mt-1">
-          Tier di cashback DR7 Club. Il tier piu' alto raggiunto in base alla spesa annuale del cliente determina la percentuale di cashback applicata.
+          Tier di reward DR7 Club. Il tier piu' alto raggiunto in base alla spesa annuale del cliente determina la percentuale di reward applicata.
         </p>
       </div>
 
@@ -7535,14 +7535,14 @@ function DR7ClubSection({
           </div>
         </div>
         <div className="mt-4 pt-3 border-t border-[#007aff]/10 text-[12px] text-theme-text-secondary">
-          <span className="font-semibold text-theme-text-primary">Requisito:</span> il cliente deve avere un'iscrizione DR7 Club <b>attiva</b> al momento del pagamento. Senza iscrizione, nessun cashback viene applicato anche se la spesa supera la soglia.
+          <span className="font-semibold text-theme-text-primary">Requisito:</span> il cliente deve avere un'iscrizione DR7 Club <b>attiva</b> al momento del pagamento. Senza iscrizione, nessun reward viene applicato anche se la spesa supera la soglia.
         </div>
       </section>
 
       <section className="bg-theme-bg-secondary rounded-2xl border border-theme-border shadow-sm overflow-hidden">
         <header className="px-5 pt-5 pb-3 flex items-center justify-between gap-3">
           <div>
-            <h3 className="text-[15px] font-semibold text-theme-text-primary">Tier di Cashback</h3>
+            <h3 className="text-[15px] font-semibold text-theme-text-primary">Tier di Reward</h3>
             <p className="text-[12px] text-theme-text-secondary mt-0.5">
               Disattiva un tier per non applicarlo, senza perderlo dalla configurazione. Elimina un tier per rimuoverlo definitivamente.
             </p>
@@ -7630,7 +7630,7 @@ function DR7ClubSection({
           ))}
           {sortedTiers.length === 0 && (
             <li className="px-5 py-6 text-center text-[13px] text-theme-text-secondary">
-              Nessun tier configurato. Tutti i clienti riceveranno 0% di cashback.
+              Nessun tier configurato. Tutti i clienti riceveranno 0% di reward.
             </li>
           )}
         </ul>

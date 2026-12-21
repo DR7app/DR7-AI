@@ -2168,14 +2168,14 @@ export const INITIAL_DR7_CLUB_PLAN: Dr7ClubPlanCopy = {
   annually_eur: 39,
   features_it: [
     'Sistema Wallet Reward attivo su ogni prenotazione',
-    'Cashback dall’1% fino al 31%',
+    'Reward dall’1% fino al 31%',
     'Accesso prioritario alle prenotazioni',
     'Inviti esclusivi a eventi DR7 e serate con i nostri partner',
     'Accesso al DR7 Club Privilege, con rendimento fino al 36% annuo a maturazione giornaliera',
   ],
   features_en: [
     'Wallet Reward system active on every booking',
-    'Cashback from 1% up to 31%',
+    'Reward from 1% up to 31%',
     'Priority booking access',
     'Exclusive invitations to DR7 events and evenings with our partners',
     'Access to DR7 Club Privilege, with up to 36% annual return accruing daily',
@@ -4045,7 +4045,7 @@ export const INITIAL_MEMBERSHIP: MembershipCopy = {
 
   benefits: [
     { id: 'accesso',   icon: 'diamond',   label_it: 'Accesso prioritario',           label_en: 'Priority access' },
-    { id: 'cashback',  icon: 'crown',     label_it: 'Cashback 1% – 31%',             label_en: 'Cashback 1% – 31%' },
+    { id: 'cashback',  icon: 'crown',     label_it: 'Reward 1% – 31%',             label_en: 'Reward 1% – 31%' },
     { id: 'interesse', icon: 'coins',     label_it: 'Interesse fino al 36% annuo',   label_en: 'Up to 36% annual interest' },
     { id: 'eventi',    icon: 'star',      label_it: 'Eventi esclusivi',              label_en: 'Exclusive events' },
     { id: 'concierge', icon: 'concierge', label_it: 'Concierge dedicato',            label_en: 'Dedicated concierge' },
@@ -4290,8 +4290,8 @@ export const INITIAL_CANCELLAZIONE: CancellazioneCopy = {
           text_it: 'La cancellazione determina, alla relativa data di efficacia, la cessazione dello status di membro DR7 Club e la conseguente perdita dell’accesso ai privilegi, alle condizioni riservate, alle funzionalità esclusive e agli ulteriori benefici collegati alla permanenza nel Club.',
           text_en: 'As of its effective date, the cancellation ends DR7 Club member status and with it access to the privileges, reserved conditions, exclusive features and further benefits linked to remaining in the Club.' },
         { type: 'p',
-          text_it: 'Eventuali crediti, somme, cashback o altri diritti economici già definitivamente acquisiti dall’Utente saranno disciplinati dalle specifiche condizioni applicabili al relativo beneficio e dalla normativa vigente.',
-          text_en: 'Any credits, sums, cashback or other economic rights already definitively acquired by the User are governed by the specific conditions applicable to that benefit and by applicable law.' },
+          text_it: 'Eventuali crediti, somme, reward o altri diritti economici già definitivamente acquisiti dall’Utente saranno disciplinati dalle specifiche condizioni applicabili al relativo beneficio e dalla normativa vigente.',
+          text_en: 'Any credits, sums, reward or other economic rights already definitively acquired by the User are governed by the specific conditions applicable to that benefit and by applicable law.' },
         { type: 'p',
           text_it: 'Qualora le Condizioni del DR7 Club prevedano che l’adesione sia personale, esclusiva e non nuovamente attivabile dopo una cancellazione volontaria, l’Utente ne sarà informato chiaramente prima di confermare la cancellazione.',
           text_en: 'Where the DR7 Club Conditions provide that membership is personal, exclusive and cannot be activated again after a voluntary cancellation, the User will be clearly informed of this before confirming the cancellation.' },

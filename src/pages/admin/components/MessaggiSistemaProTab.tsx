@@ -1356,7 +1356,7 @@ const EVENT_GROUPS: Array<{ label: string; color: string; keys: string[]; area: 
     ],
   },
   {
-    label: 'Centralina Pro — Dr7 Club Tier Cashback',
+    label: 'Centralina Pro — Dr7 Club Tier Reward',
     color: 'violet',
     area: 'amministrazione',
     keys: [
@@ -2156,14 +2156,14 @@ const TEMPLATE_VAR_GROUPS: VarGroup[] = [
         ],
     },
     {
-        label: 'Cashback / Bonus Wallet',
+        label: 'Reward / Bonus Wallet',
         scope: 'specific',
-        scopeNote: 'Solo quando un pagamento card genera cashback DR7 Club (wallet_bonus_credit).',
+        scopeNote: 'Solo quando un pagamento card genera reward DR7 Club (wallet_bonus_credit).',
         items: [
             { key: 'custName', description: 'Nome cliente' },
-            { key: 'bonusEur', description: 'Importo cashback in euro', example: '12,00' },
+            { key: 'bonusEur', description: 'Importo reward in euro', example: '12,00' },
             { key: 'cardLabel', description: 'Tipo carta usata', example: 'Credito / Bancomat' },
-            { key: 'percentLabel', description: 'Percentuale cashback applicata', example: '3% / 6%' },
+            { key: 'percentLabel', description: 'Percentuale reward applicata', example: '3% / 6%' },
             { key: 'newBalance', description: 'Nuovo saldo wallet dopo il bonus', example: '120,00' },
         ],
     },

@@ -237,7 +237,7 @@ export const EVENT_DESCRIPTIONS: Record<string, string> = {
   // Marketing & Wallet
   review_request_whatsapp: 'Richiesta recensione (cron review-send)',
   birthday_message: 'Compleanno del cliente (cron giornaliero)',
-  wallet_bonus_credit: 'Cashback wallet dopo pagamento carta (callback Nexi)',
+  wallet_bonus_credit: 'Reward wallet dopo pagamento carta (callback Nexi)',
 
   // Fidelity
   fidelity_voucher_whatsapp: 'Premio Fidelity lavaggio (soglia punti raggiunta)',
@@ -1077,17 +1077,17 @@ export const EVENT_DESCRIPTIONS: Record<string, string> = {
   centralina_seleziona_quali_metodi_pagamento_generano_fatt: 'CENTRALINA PRO · Metodi Di Pagamento: Selezionare quali metodi di pagamento generano fattura',
 
   // ── CENTRALINA PRO · Dr7 Club Tier Cashback ──
-  centralina_aggiungi_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Aggiungere un nuovo Tier Cashback',
-  centralina_modifica_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Modificare un Tier Cashback esistente',
-  centralina_elimina_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Eliminare un Tier Cashback',
-  centralina_attiva_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Attivare un Tier Cashback',
-  centralina_disattiva_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Disattivare un Tier Cashback',
-  centralina_on_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Accendere un Tier Cashback',
-  centralina_off_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Spegnere un Tier Cashback',
-  centralina_preimposta_cashback_fascia_dr7_club: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Preimpostare il cashback per ogni fascia DR7 Club',
-  centralina_config_cashback_base_alla_spesa_cliente: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Configurare il cashback in base alla spesa del cliente',
-  centralina_modifica_percentuale_cashback: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Modificare la percentuale di cashback',
-  centralina_config_soglie_spesa: 'CENTRALINA PRO · Dr7 Club Tier Cashback: Configurare le soglie di spesa',
+  centralina_aggiungi_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Reward: Aggiungere un nuovo Tier Reward',
+  centralina_modifica_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Reward: Modificare un Tier Reward esistente',
+  centralina_elimina_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Reward: Eliminare un Tier Reward',
+  centralina_attiva_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Reward: Attivare un Tier Reward',
+  centralina_disattiva_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Reward: Disattivare un Tier Reward',
+  centralina_on_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Reward: Accendere un Tier Reward',
+  centralina_off_tier_cashback: 'CENTRALINA PRO · Dr7 Club Tier Reward: Spegnere un Tier Reward',
+  centralina_preimposta_cashback_fascia_dr7_club: 'CENTRALINA PRO · Dr7 Club Tier Reward: Preimpostare il reward per ogni fascia DR7 Club',
+  centralina_config_cashback_base_alla_spesa_cliente: 'CENTRALINA PRO · Dr7 Club Tier Reward: Configurare il reward in base alla spesa del cliente',
+  centralina_modifica_percentuale_cashback: 'CENTRALINA PRO · Dr7 Club Tier Reward: Modificare la percentuale di reward',
+  centralina_config_soglie_spesa: 'CENTRALINA PRO · Dr7 Club Tier Reward: Configurare le soglie di spesa',
 
   // ── CENTRALINA PRO · Automazioni Buffer ──
   centralina_inserisci_buffer_post_noleggio: 'CENTRALINA PRO · Automazioni Buffer: Inserire un buffer post noleggio',
