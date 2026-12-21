@@ -27,6 +27,19 @@ const usaWifi = (m: ModoTimbraturaSede) => m === 'wifi' || m === 'wifi_o_gps' ||
 const usaGps = (m: ModoTimbraturaSede) => m === 'gps' || m === 'wifi_o_gps' || m === 'wifi_e_gps'
 const numero = (v: string) => Number(v.trim().replace(',', '.'))
 
+interface Rifiuto {
+  id: string
+  operatore: string | null
+  rete: string | null
+  distanza_m: number | null
+  precisione_m: number | null
+  motivo: string | null
+  creato_il: string
+}
+const quando = (iso: string) => new Date(iso).toLocaleString('it-IT', {
+  timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+
 export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?: boolean }) {
   const [loading, setLoading] = useState(true)
   const [attiva, setAttiva] = useState(false)
@@ -39,6 +52,8 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
   const [lat, setLat] = useState('')
   const [lng, setLng] = useState('')
   const [raggio, setRaggio] = useState('10')
+  // 21/12/2026: ultime timbrature rifiutate (tabella timbratura_rifiuti, migrazione 20261221).
+  const [rifiuti, setRifiuti] = useState<Rifiuto[]>([])
 
   useEffect(() => {
     void (async () => {
@@ -50,6 +65,12 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
         setLng(r.sede_lng != null ? String(r.sede_lng) : '')
         setRaggio(String(r.raggio_m))
         setAttiva(true)
+        const { data } = await supabase
+          .from('timbratura_rifiuti')
+          .select('id, operatore, rete, distanza_m, precisione_m, motivo, creato_il')
+          .order('creato_il', { ascending: false })
+          .limit(15)
+        setRifiuti((data || []) as Rifiuto[])
       }
       setLoading(false)
     })()
@@ -195,10 +216,46 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
 
       <div className="space-y-3">
         <div>
+          <h4 className="text-sm font-semibold text-theme-text-primary">Timbrature rifiutate</h4>
+          <p className="text-xs text-theme-text-muted mt-1">
+            Le ultime timbrature non registrate, con la rete da cui arrivavano. Se la persona era in sede sul WiFi,
+            premi "Autorizza questa rete" e poi Salva: da quel momento la sua rete passa.
+          </p>
+        </div>
+        {rifiuti.length === 0 && <p className="text-sm text-theme-text-muted">Nessuna timbratura rifiutata.</p>}
+        {rifiuti.map(x => {
+          const giaAutorizzata = !!x.rete && reti.some(r => r.rete === x.rete)
+          return (
+            <div key={x.id} className="rounded-lg border border-theme-border p-3 text-sm space-y-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-medium text-theme-text-primary">{x.operatore || 'Operatore'}</span>
+                <span className="text-xs text-theme-text-muted">{quando(x.creato_il)}</span>
+                {x.rete && <span className="font-mono text-xs text-theme-text-muted">{x.rete}</span>}
+                {!readOnly && x.rete && (
+                  giaAutorizzata
+                    ? <span className="ml-auto text-xs text-theme-text-muted">Rete autorizzata</span>
+                    : <button
+                        onClick={() => {
+                          setReti(rs => [...rs, { rete: x.rete as string, nome: `WiFi (da ${x.operatore || 'operatore'})`, aggiunta_il: new Date().toISOString() }])
+                          toast.success('Rete aggiunta: ricordati di salvare')
+                        }}
+                        className="ml-auto text-xs font-medium text-theme-text-primary underline">
+                        Autorizza questa rete
+                      </button>
+                )}
+              </div>
+              {x.motivo && <p className="text-xs text-theme-text-secondary">{x.motivo}</p>}
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="space-y-3">
+        <div>
           <h4 className="text-sm font-semibold text-theme-text-primary">Posizione della sede</h4>
           <p className="text-xs text-theme-text-muted mt-1">
             Stai in sede e premi "Usa la mia posizione attuale". Al chiuso il GPS del telefono sbaglia spesso di 10-30 metri:
-            se con 10 metri qualcuno in sede non riesce a timbrare, allarga il raggio.
+            per questo alla distanza si toglie la precisione del telefono (fino a 25 m). Se qualcuno in sede non riesce ancora a timbrare, allarga il raggio.
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-2xl">

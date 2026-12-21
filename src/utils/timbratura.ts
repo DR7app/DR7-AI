@@ -106,6 +106,13 @@ export async function timbra(tipo: TipoTimbratura, operatoreId: string): Promise
     }
     const { data, error } = await supabase.rpc('timbra', parametri)
     if (!error) return String(data)
+    // 21/12/2026: timbratura rifiutata fuori sede -> si registra (rete letta dal
+    // server) cosi' la direzione la vede in Centralina e puo' autorizzare la rete.
+    if (/solo in sede/i.test(error.message || '')) {
+        void supabase.rpc('timbratura_segnala_rifiuto', {
+            p_lat: parametri.p_lat ?? null, p_lng: parametri.p_lng ?? null, p_precisione: parametri.p_precisione ?? null,
+        }).then(() => undefined, () => undefined)
+    }
     if (error.code !== 'PGRST202' && error.code !== '42883') throw new Error(error.message)
     const { data: riga, error: errIns } = await supabase
         .from('timesheet_entries')
