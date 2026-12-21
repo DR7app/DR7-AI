@@ -22,7 +22,7 @@ async function avvisaClientiCredito(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: any,
   userIds: string[],
-  dati: { importo: number; scadenza: string | null; servizi: string[] },
+  dati: { importo: number; scadenza: string | null; servizi: string[]; condizioni?: string },
 ): Promise<{ messaggi: number; motivo?: string }> {
   // 25/11/2026: le voci 'cat:<id>' sono categorie di Centralina Pro; al
   // cliente si scrive il loro nome (es. "Hypercar"), non l'id interno.
@@ -43,6 +43,8 @@ async function avvisaClientiCredito(
     importo: dati.importo.toFixed(2).replace('.', ','),
     scadenza,
     servizi,
+    // 21/12/2026 (direzione): condizioni d'uso come nel Codice Sconto.
+    condizioni: dati.condizioni || '',
   });
   if (!testo) return { messaggi: 0, motivo: 'Messaggio spento o vuoto: nessun WhatsApp inviato.' };
 
@@ -220,7 +222,7 @@ const handler: Handler = async (event) => {
     }
 
     const { action, customer_id, user_id, amount, description, query, nature, overrideId,
-            destinatari, scadenza, servizi, clientOverrideId, invia_messaggio } = JSON.parse(event.body || '{}');
+            destinatari, scadenza, servizi, clientOverrideId, invia_messaggio, condizioni } = JSON.parse(event.body || '{}');
 
     switch (action) {
       case 'list_all_balances': {
@@ -706,6 +708,11 @@ const handler: Handler = async (event) => {
         const serviziPuliti = Array.isArray(servizi)
           ? servizi.map((s: unknown) => String(s || '').trim()).filter(Boolean)
           : [];
+        // 21/12/2026 (direzione, video 21/12 21:13): "le clausole" come nel
+        // Codice Sconto. Il cliente le vede nel wallet (dopo la causale) e nel
+        // WhatsApp con {condizioni}.
+        const condizioniPulite = String(condizioni || '').trim().slice(0, 500);
+        const causale = (base: string) => condizioniPulite ? `${base} — Condizioni: ${condizioniPulite}` : base;
 
         // Senza scadenza e senza servizi non c'e' nessun vincolo: e' una
         // ricarica normale a piu' persone. Va nel SALDO, non in un lotto —
@@ -732,13 +739,13 @@ const handler: Handler = async (event) => {
               transaction_type: 'credit',
               amount: importo,
               balance_after: nuovoSaldo,
-              description: description || 'Credito manuale admin',
+              description: causale(description || 'Credito manuale admin'),
               reference_type: tipoRiga,
             });
             scritti++;
           }
           const avviso = invia_messaggio
-            ? await avvisaClientiCredito(serviceSupabase, [...perAccount.keys()], { importo, scadenza: null, servizi: [] })
+            ? await avvisaClientiCredito(serviceSupabase, [...perAccount.keys()], { importo, scadenza: null, servizi: [], condizioni: condizioniPulite })
             : null;
           return {
             statusCode: 200,
@@ -760,7 +767,7 @@ const handler: Handler = async (event) => {
           residuo: importo,
           scadenza: scadenza || null,
           servizi: serviziPuliti.length > 0 ? serviziPuliti : null,
-          descrizione: description || null,
+          descrizione: (description || condizioniPulite) ? causale(description || 'Credito') : null,
           origine: 'admin',
           creato_da: user.id,
         }));
@@ -774,7 +781,7 @@ const handler: Handler = async (event) => {
         }
 
         const avviso = invia_messaggio
-          ? await avvisaClientiCredito(serviceSupabase, [...perAccount.keys()], { importo, scadenza: scadenza || null, servizi: serviziPuliti })
+          ? await avvisaClientiCredito(serviceSupabase, [...perAccount.keys()], { importo, scadenza: scadenza || null, servizi: serviziPuliti, condizioni: condizioniPulite })
           : null;
         return {
           statusCode: 200,

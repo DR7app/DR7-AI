@@ -26,3 +26,28 @@ describe('codiciCompleanno', () => {
     expect(new Date(s.valid_until).getDate()).toBe(28)
   })
 })
+
+describe('codiciCompleanno come il Codice Sconto (21/12/2026)', () => {
+  it('servizi, percentuale, monouso, messaggio e condizioni passano nelle righe', () => {
+    const c = codiciCompleannoDaConfig({ compleanno_codici: {
+      supercar_importo: 15, supercar_tipo: 'percentage', supercar_scope: ['noleggio', 'cat:exotic'],
+      supercar_monouso: false, supercar_condizioni: 'Valido {validita_giorni} giorni, {nome}',
+      lavaggio_messaggio: 'Auguri {nome}',
+    } })
+    const [s, l] = righeCodiciCompleanno(c, '11111111', '22222222', 'Mario', new Date('2026-12-18T10:00:00Z'))
+    expect(s.value_type).toBe('percentage')
+    expect(s.value_amount).toBe(15)
+    expect(s.scope).toEqual(['noleggio', 'cat:exotic'])
+    expect(s.single_use).toBe(false)
+    expect(s.usage_conditions).toBe('Valido 30 giorni, Mario')
+    expect(l.value_type).toBe('fixed')
+    expect(l.scope).toEqual(['lavaggi'])
+    expect(l.message).toBe('Auguri Mario')
+    expect(variabiliImportiCompleanno(c).sconto_supercar).toBe('15%')
+    expect(variabiliImportiCompleanno(c).sconto_lavaggio).toBe('10 €')
+  })
+  it('percentuale oltre 100 si ferma a 100', () => {
+    const c = codiciCompleannoDaConfig({ compleanno_codici: { supercar_importo: 150, supercar_tipo: 'percentage' } })
+    expect(c.supercar_importo).toBe(100)
+  })
+})

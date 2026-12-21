@@ -111,6 +111,8 @@ export default function RicaricaWalletTab() {
     return () => { vivo = false }
   }, [])
   const [descrizione, setDescrizione] = useState('')
+  // 21/12/2026 (direzione): condizioni d'uso come nel Codice Sconto.
+  const [condizioni, setCondizioni] = useState('')
   const [natura, setNatura] = useState<'bonus' | 'real'>('bonus')
   const [invio, setInvio] = useState(false)
   const [messaggio, setMessaggio] = useState<MessaggioWallet>({ id: null, message_body: MESSAGGIO_DEFAULT, is_enabled: true })
@@ -291,6 +293,7 @@ export default function RicaricaWalletTab() {
           scadenza: scadenza || null,
           servizi: [...servizi],
           description: descrizione,
+          condizioni: condizioni.trim() || null,
           nature: natura === 'bonus' ? 'bonus' : 'real',
           invia_messaggio: conMessaggio,
           destinatari: {
@@ -308,6 +311,7 @@ export default function RicaricaWalletTab() {
       }
       setImporto('')
       setDescrizione('')
+      setCondizioni('')
       setSelezione(new Set())
       caricaClienti()
     } catch (err) {
@@ -608,6 +612,18 @@ export default function RicaricaWalletTab() {
             className="w-full bg-theme-bg-tertiary border border-theme-border rounded-lg px-3 py-2 text-sm text-theme-text-primary outline-none focus:border-emerald-500/50"
           />
         </div>
+        <div>
+          <label className="text-xs text-theme-text-secondary mb-1 block">Condizioni d'uso (opzionale, le vede il cliente)</label>
+          <textarea
+            value={condizioni}
+            onChange={e => setCondizioni(e.target.value)}
+            rows={2}
+            maxLength={500}
+            placeholder="Condizioni e restrizioni opzionali..."
+            className="w-full bg-theme-bg-tertiary border border-theme-border rounded-lg px-3 py-2 text-sm text-theme-text-primary outline-none focus:border-emerald-500/50"
+          />
+          <p className="text-[11px] text-theme-text-muted mt-1">Compaiono nel wallet del cliente dopo la causale e nel messaggio con {'{condizioni}'}.</p>
+        </div>
 
         {/* Messaggio WhatsApp al cliente — stesso schema del messaggio
             dell'Immondizia: testo, acceso/spento, Salva. */}
@@ -629,7 +645,7 @@ export default function RicaricaWalletTab() {
             className="w-full bg-theme-bg-tertiary border border-theme-border rounded-lg px-3 py-2 text-sm text-theme-text-primary"
           />
           <p className="text-[11px] text-theme-text-muted">
-            Si sostituiscono da soli: <span className="font-mono">{'{nome}'}</span>, <span className="font-mono">{'{importo}'}</span>, <span className="font-mono">{'{servizi}'}</span>, <span className="font-mono">{'{scadenza}'}</span>. Parte ai clienti con un numero in scheda, 50 ogni ora, solo dalle 9 alle 21: chi resta fuori lo riceve il giorno dopo.
+            Si sostituiscono da soli: <span className="font-mono">{'{nome}'}</span>, <span className="font-mono">{'{importo}'}</span>, <span className="font-mono">{'{servizi}'}</span>, <span className="font-mono">{'{scadenza}'}</span>, <span className="font-mono">{'{condizioni}'}</span>. Parte ai clienti con un numero in scheda, 50 ogni ora, solo dalle 9 alle 21: chi resta fuori lo riceve il giorno dopo.
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <button onClick={() => void salvaMessaggio().then(ok => ok && toast.success('Messaggio salvato'))} disabled={salvataggioMsg}
