@@ -8,6 +8,7 @@ import { caricaTimbraturePeriodo } from '../../../utils/bustaPaga'
 import { unisciTurniPerGiorno } from '../../../utils/timbratura'
 import OperatorProfileModal from './OperatorProfileModal'
 import { corrispondeRicerca } from '../../../utils/ricerca'
+import BarraRicerca from '../../../components/admin/BarraRicerca'
 import InviteOperatoreModal from './InviteOperatoreModal'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { contaGiornatePagate, tariffaGiornaliera } from '../../../utils/pagaGiornaliera'
@@ -941,13 +942,14 @@ export default function OperatoriReportDashboardV2({ onSwitchView }: OperatoriRe
                             <h3 className="text-sm font-bold text-theme-text-primary">Rilevazione Orari Giornaliera — {toRomeDate(new Date())}</h3>
                             <span className="text-[10px] text-theme-text-muted">{attiviOggi} attivi · {assentiOggi} assenti</span>
                         </div>
-                        <input
-                            type="search"
-                            value={ricercaOperatore}
-                            onChange={e => setRicercaOperatore(e.target.value)}
-                            placeholder="Cerca operatore per nome, email o ruolo..."
-                            className="w-full sm:max-w-sm mb-3 px-3 py-1.5 rounded-md text-xs bg-theme-bg-primary border border-theme-border text-theme-text-primary placeholder:text-theme-text-muted focus:outline-none focus:border-dr7-gold"
-                        />
+                        <div className="w-full sm:max-w-sm mb-3">
+                            <BarraRicerca
+                                value={ricercaOperatore}
+                                onChange={setRicercaOperatore}
+                                variante="compatta"
+                                placeholder="Cerca operatore per nome, email o ruolo..."
+                            />
+                        </div>
                         <div className="overflow-x-auto">
                             <table className="w-full text-xs">
                                 <thead>

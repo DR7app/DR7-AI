@@ -1,4 +1,5 @@
 import { corrispondeRicerca } from '../../../utils/ricerca'
+import BarraRicerca from '../../../components/admin/BarraRicerca'
 import { Fragment, useMemo, useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
 import { ScheletroPagina, ScheletroTabella } from '../../../components/Scheletro'
 import toast from 'react-hot-toast'
@@ -432,6 +433,22 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
   const [dateFrom, setDateFrom] = useState(startOfMonthISO(new Date()))
   const [dateTo, setDateTo] = useState(todayISO())
   const [actionFilter, setActionFilter] = useState('')
+  // 21/12/2026 (direzione): "la classica nostra barra di ricerca" sulla
+  // timeline attivita': per data, cliente, targa, azione. Cerca su tutte le
+  // attivita' del periodo (aggLogs), non solo sulla pagina aperta.
+  const [ricercaLog, setRicercaLog] = useState('')
+  const MAX_RIGHE_RICERCA = 300
+  const righeLog = useMemo(() => {
+    if (!ricercaLog.trim()) return logs
+    return aggLogs.filter(l => {
+      if (actionFilter && l.action !== actionFilter) return false
+      const { title, meta } = formatAdminLog(l)
+      return corrispondeRicerca(ricercaLog, [
+        formatDateTime(l.created_at), title, meta, formatEntityLabel(l), l.action,
+        l.entity_type, l.entity_id, l.details ? JSON.stringify(l.details) : null,
+      ])
+    })
+  }, [ricercaLog, logs, aggLogs, actionFilter])
   const [page, setPage] = useState(0)
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
   const PAGE_SIZE = 50
@@ -1105,13 +1122,14 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
 
       {/* ─── Operator switcher ──────────────────────────────────────── */}
       {admins.length > 1 && (
-        <input
-          type="search"
-          value={ricercaOperatore}
-          onChange={e => setRicercaOperatore(e.target.value)}
-          placeholder="Cerca operatore per nome, email, reparto o sede..."
-          className="w-full sm:max-w-md px-4 py-2 rounded-full text-sm bg-theme-bg-secondary border border-theme-border text-theme-text-primary placeholder:text-theme-text-muted focus:outline-none focus:border-dr7-gold"
-        />
+        <div className="w-full sm:max-w-md">
+          <BarraRicerca
+            value={ricercaOperatore}
+            onChange={setRicercaOperatore}
+            variante="compatta"
+            placeholder="Cerca operatore per nome, email, reparto o sede..."
+          />
+        </div>
       )}
       <div className="flex flex-wrap gap-2">
         {admins.filter(a => corrispondeRicerca(ricercaOperatore, [a.nome, a.email, a.reparto, a.sede, a.role])).length === 0 && (
@@ -1582,7 +1600,15 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
 
             {/* SECTION 10 — TIMELINE ATTIVITÀ (long, at end) */}
             <Section title="Timeline attività operative" subtitle="Log dettagliato con cliente, veicolo, pratica collegata">
-              <div className="flex flex-wrap gap-2 mb-3">
+              <div className="flex flex-wrap items-end gap-2 mb-3">
+                <div className="flex-1 min-w-[220px]">
+                  <BarraRicerca
+                    value={ricercaLog}
+                    onChange={setRicercaLog}
+                    variante="compatta"
+                    placeholder="Cerca per data (es. 21/12), cliente, targa, azione..."
+                  />
+                </div>
                 <div>
                   <label className="block text-[10px] font-medium text-theme-text-muted mb-1">Azione</label>
                   <select value={actionFilter} onChange={e => setActionFilter(e.target.value)} className="px-2 py-1.5 bg-theme-input-bg border border-theme-input-border rounded-full text-theme-text-primary text-xs focus:outline-none focus:border-dr7-gold">
@@ -1591,8 +1617,13 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
                   </select>
                 </div>
               </div>
+              {ricercaLog.trim() !== '' && (
+                <div className="text-xs text-theme-text-muted mb-2">
+                  {righeLog.length} attivita' trovate nel periodo{righeLog.length > MAX_RIGHE_RICERCA ? `, mostrate le prime ${MAX_RIGHE_RICERCA}` : ''}{aggTruncated ? ' (periodo molto lungo: restringi le date per cercare in tutto)' : ''}.
+                </div>
+              )}
               {logsLoading ? <ScheletroTabella righe={6} colonne={5} /> :
-                logs.length === 0 ? <div className="text-theme-text-muted text-center py-8">Nessuna attività trovata.</div> :
+                righeLog.length === 0 ? <div className="text-theme-text-muted text-center py-8">Nessuna attività trovata.</div> :
                 <>
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
@@ -1606,7 +1637,7 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
                         </tr>
                       </thead>
                       <tbody>
-                        {logs.map(log => {
+                        {righeLog.slice(0, ricercaLog.trim() ? MAX_RIGHE_RICERCA : righeLog.length).map(log => {
                           const { title, meta } = formatAdminLog(log)
                           const entityLabel = formatEntityLabel(log)
                           const isExpanded = expandedIds.has(log.id)
@@ -1639,11 +1670,11 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
                       </tbody>
                     </table>
                   </div>
-                  <div className="flex items-center justify-between mt-4">
+                  {ricercaLog.trim() === '' && <div className="flex items-center justify-between mt-4">
                     <button onClick={() => handlePageChange(page - 1)} disabled={page === 0} className="px-4 py-2 text-sm rounded-full border border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover disabled:opacity-30 disabled:cursor-not-allowed transition-colors">Precedente</button>
                     <span className="text-sm text-theme-text-muted">Pagina {page + 1}</span>
                     <button onClick={() => handlePageChange(page + 1)} disabled={logs.length < PAGE_SIZE} className="px-4 py-2 text-sm rounded-full border border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover disabled:opacity-30 disabled:cursor-not-allowed transition-colors">Successiva</button>
-                  </div>
+                  </div>}
                 </>
               }
             </Section>
