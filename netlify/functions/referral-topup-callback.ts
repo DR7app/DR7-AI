@@ -15,7 +15,7 @@ const MILESTONE_INTERVAL = 10;
 const QUALIFYING_TOPUP_CENTS = 10000; // €100 minimum
 const BUONO_VALIDITY_DAYS = 365;
 
-// 19/12/2026 (direzione): buoni del wallet nel formato dei Codici Sconto, DR7-XXXX-XXXX. I vecchi BUONO-* e quelli in sole cifre restano validi.
+// 21/12/2026 (direzione): buoni del wallet in sole cifre, come tutti i codici. I vecchi BUONO-* e DR7-* restano validi.
 const generateBuonoCode = (): string => codiceSconto();
 
 async function createBuonoSconto(participantId: string, amountCents: number, reason: 'registration' | 'friend_topup' | 'milestone') {

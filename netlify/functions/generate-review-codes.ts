@@ -1,19 +1,14 @@
 import type { Handler } from "@netlify/functions"
 import { createClient } from "@supabase/supabase-js"
+import { codiceSconto } from "../../src/utils/codiceSconto"
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
 const supabase = createClient(supabaseUrl, supabaseServiceKey)
 
-const CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-
+// 21/12/2026 (direzione): solo cifre, niente trattini.
 function generateCode(): string {
-  let code = "DR7-"
-  for (let i = 0; i < 8; i++) {
-    if (i === 4) code += "-"
-    code += CHARSET[Math.floor(Math.random() * CHARSET.length)]
-  }
-  return code
+  return codiceSconto()
 }
 
 async function generateUniqueCode(maxRetries = 5): Promise<string> {
@@ -26,7 +21,7 @@ async function generateUniqueCode(maxRetries = 5): Promise<string> {
       .maybeSingle()
     if (!data) return code
   }
-  return generateCode() + "-" + Date.now().toString(36).toUpperCase()
+  return codiceSconto(true)
 }
 
 // Preset review/birthday code rules — keep in one place so admin can change later.

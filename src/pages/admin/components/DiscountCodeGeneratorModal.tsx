@@ -6,6 +6,7 @@ import EuropeanDateInput from '../../../components/EuropeanDateInput'
 import MoneyInput from '../../../components/MoneyInput'
 import TelefonoConPrefisso from '../../../components/TelefonoConPrefisso'
 import { corrispondeRicerca } from '../../../utils/ricerca'
+import { codiceSconto } from '../../../utils/codiceSconto'
 
 interface CustomerOption {
     id: string
@@ -23,7 +24,6 @@ interface DiscountCodeGeneratorModalProps {
     onSave: () => void
 }
 
-const CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 // 25/11/2026 (Massimo Runchina, Macan): "Supercar / Utilitarie / Aziendali"
 // erano nomi vecchi che non corrispondono piu' alle categorie di Centralina Pro
 // ("Supercar" valeva solo per Exotic Cars, la Macan e' Hypercar). Ora le
@@ -41,13 +41,9 @@ const SCOPE_VECCHI = [
     { value: 'aziendali', label: 'Aziendali (vecchia scelta)' },
 ]
 
+// 21/12/2026 (direzione): solo cifre, niente trattini ne' lettere. I vecchi DR7-XXXX-XXXX restano validi.
 function generateCode(): string {
-    let code = 'DR7-'
-    for (let i = 0; i < 8; i++) {
-        if (i === 4) code += '-'
-        code += CHARSET[Math.floor(Math.random() * CHARSET.length)]
-    }
-    return code
+    return codiceSconto()
 }
 
 export default function DiscountCodeGeneratorModal({ editingCode, onClose, onSave }: DiscountCodeGeneratorModalProps) {

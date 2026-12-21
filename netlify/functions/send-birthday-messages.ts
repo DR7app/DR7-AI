@@ -13,7 +13,7 @@ const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const GREEN_API_INSTANCE_ID = process.env.GREEN_API_INSTANCE_ID;
 const GREEN_API_TOKEN = process.env.GREEN_API_TOKEN;
 
-// 19/12/2026 (direzione): stesso formato dei Codici Sconto, DR7-XXXX-XXXX. I vecchi BDAY-* e quelli in sole cifre restano validi.
+// 21/12/2026 (direzione): solo cifre, come tutti i codici. I vecchi BDAY-* e quelli in sole cifre restano validi.
 const generateDiscountCode = (): string => codiceSconto();
 
 const birthdayHandler: Handler = async (event) => {
@@ -211,7 +211,7 @@ const birthdayHandler: Handler = async (event) => {
               .maybeSingle()
             if (!existing) return candidate
           }
-          return codiceSconto(3)
+          return codiceSconto(true)
         }
 
         const supercarCode = await ensureUnique()

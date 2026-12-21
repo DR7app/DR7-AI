@@ -52,6 +52,7 @@ import EuropeanDateInput from '../../../components/EuropeanDateInput'
 import Miniatura from '../../../components/Miniatura'
 import BarraRicerca from '../../../components/admin/BarraRicerca'
 import { cifreTelefono, compattaTesto } from '../../../utils/ricerca'
+import { codiceSconto } from '../../../utils/codiceSconto'
 
 // ─── Time slots ─────────────────────────────────────────────────────────────
 //
@@ -2193,9 +2194,8 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
     try {
       const custName = booking.customer_name || booking.booking_details?.customer?.fullName || 'Cliente'
       const custPhone = booking.customer_phone || booking.booking_details?.customer?.phone || ''
-      const CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-      let code = 'DR7-5%-'
-      for (let i = 0; i < 4; i++) code += CHARSET[Math.floor(Math.random() * CHARSET.length)]
+      // 21/12/2026 (direzione): solo cifre, niente trattini.
+      const code = codiceSconto()
 
       await supabase.from('discount_codes').insert({
         code, scope: 'noleggio', value_type: 'percentage', value_amount: 5,
@@ -3572,7 +3572,7 @@ export default function PreventiviTab({ onConvertToBooking: _onConvertToBooking,
 
   async function handleRejectNoCauzionePreventivo(preventivo: Preventivo) {
     // Generate 5% discount code
-    const code = `DR7-5%-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
+    const code = codiceSconto() // 21/12/2026: solo cifre
     const customerName = preventivo.customer_name || 'Cliente'
     const firstName = customerName.split(' ')[0]
 

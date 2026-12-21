@@ -104,7 +104,7 @@ export default function BirthdaysTab() {
         }
     }
 
-    // 19/12/2026 (direzione): stesso formato dei Codici Sconto, DR7-XXXX-XXXX. I vecchi BDAY-* e quelli in sole cifre restano validi.
+    // 21/12/2026 (direzione): solo cifre, come tutti i codici. I vecchi BDAY-* e quelli in sole cifre restano validi.
     const generateDiscountCode = (): string => codiceSconto()
 
     // Genera DUE codici (Supercar + Lavaggio, importi da Centralina Pro) salvati nella tabella
@@ -122,7 +122,7 @@ export default function BirthdaysTab() {
                     .maybeSingle()
                 if (!existing) return candidate
             }
-            return codiceSconto(3)
+            return codiceSconto(true)
         }
 
         const supercarCode = await ensureUnique()
