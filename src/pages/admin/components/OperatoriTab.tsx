@@ -1,3 +1,4 @@
+import { corrispondeRicerca } from '../../../utils/ricerca'
 import { Fragment, useMemo, useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
 import { ScheletroPagina, ScheletroTabella } from '../../../components/Scheletro'
 import toast from 'react-hot-toast'
@@ -418,6 +419,8 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
 
   const [admins, setAdmins] = useState<Admin[]>([])
   const [selectedAdmin, setSelectedAdmin] = useState<string | null>(null)
+  // 21/12/2026 (direzione): barra di ricerca sugli operatori.
+  const [ricercaOperatore, setRicercaOperatore] = useState('')
   const [logs, setLogs] = useState<LogEntry[]>([])           // paginated detail
   const [aggLogs, setAggLogs] = useState<LogEntry[]>([])     // all-period logs for stats
   const [prevMonthLogs, setPrevMonthLogs] = useState<LogEntry[]>([])
@@ -1101,8 +1104,20 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
       {canEditOperators && <RosterConfigEditor key={rosterVersione} admins={admins} />}
 
       {/* ─── Operator switcher ──────────────────────────────────────── */}
+      {admins.length > 1 && (
+        <input
+          type="search"
+          value={ricercaOperatore}
+          onChange={e => setRicercaOperatore(e.target.value)}
+          placeholder="Cerca operatore per nome, email, reparto o sede..."
+          className="w-full sm:max-w-md px-4 py-2 rounded-full text-sm bg-theme-bg-secondary border border-theme-border text-theme-text-primary placeholder:text-theme-text-muted focus:outline-none focus:border-dr7-gold"
+        />
+      )}
       <div className="flex flex-wrap gap-2">
-        {admins.map(admin => {
+        {admins.filter(a => corrispondeRicerca(ricercaOperatore, [a.nome, a.email, a.reparto, a.sede, a.role])).length === 0 && (
+          <span className="text-sm text-theme-text-muted">Nessun operatore trovato</span>
+        )}
+        {admins.filter(a => corrispondeRicerca(ricercaOperatore, [a.nome, a.email, a.reparto, a.sede, a.role])).map(admin => {
           const active = selectedAdmin === admin.id
           return (
             <button key={admin.id} onClick={() => setSelectedAdmin(admin.id)}

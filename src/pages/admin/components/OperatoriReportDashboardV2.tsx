@@ -7,6 +7,7 @@ import { fetchPauseConfigAttive, pausaObbligatoriaDelGiorno, combinaPauseGiorno 
 import { caricaTimbraturePeriodo } from '../../../utils/bustaPaga'
 import { unisciTurniPerGiorno } from '../../../utils/timbratura'
 import OperatorProfileModal from './OperatorProfileModal'
+import { corrispondeRicerca } from '../../../utils/ricerca'
 import InviteOperatoreModal from './InviteOperatoreModal'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { contaGiornatePagate, tariffaGiornaliera } from '../../../utils/pagaGiornaliera'
@@ -229,6 +230,8 @@ export default function OperatoriReportDashboardV2({ onSwitchView }: OperatoriRe
     const [loading, setLoading] = useState(true)
     const [operatori, setOperatori] = useState<Operatore[]>([])
     const [todayRows, setTodayRows] = useState<DayRow[]>([])
+    // 21/12/2026 (direzione): barra di ricerca sugli operatori.
+    const [ricercaOperatore, setRicercaOperatore] = useState('')
     // Operatore selezionato per la modale di profilo (stesso component
     // usato dal Dashboard classico — KPI, trend, pause analytics).
     const [profileOp, setProfileOp] = useState<Operatore | null>(null)
@@ -938,6 +941,13 @@ export default function OperatoriReportDashboardV2({ onSwitchView }: OperatoriRe
                             <h3 className="text-sm font-bold text-theme-text-primary">Rilevazione Orari Giornaliera — {toRomeDate(new Date())}</h3>
                             <span className="text-[10px] text-theme-text-muted">{attiviOggi} attivi · {assentiOggi} assenti</span>
                         </div>
+                        <input
+                            type="search"
+                            value={ricercaOperatore}
+                            onChange={e => setRicercaOperatore(e.target.value)}
+                            placeholder="Cerca operatore per nome, email o ruolo..."
+                            className="w-full sm:max-w-sm mb-3 px-3 py-1.5 rounded-md text-xs bg-theme-bg-primary border border-theme-border text-theme-text-primary placeholder:text-theme-text-muted focus:outline-none focus:border-dr7-gold"
+                        />
                         <div className="overflow-x-auto">
                             <table className="w-full text-xs">
                                 <thead>
@@ -954,7 +964,7 @@ export default function OperatoriReportDashboardV2({ onSwitchView }: OperatoriRe
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {todayRows.map(r => {
+                                    {todayRows.filter(r => corrispondeRicerca(ricercaOperatore, [r.operatore.nome, r.operatore.cognome, `${r.operatore.nome} ${r.operatore.cognome || ''}`, r.operatore.email, r.operatore.ruolo])).map(r => {
                                         const tone = avatarTone(r.operatore.email || r.operatore.id)
                                         const initials = `${(r.operatore.nome || '').charAt(0)}${(r.operatore.cognome || '').charAt(0)}`.toUpperCase()
                                         // Straord indicator: solo se gran=giornaliera (l'admin
@@ -1008,6 +1018,9 @@ export default function OperatoriReportDashboardV2({ onSwitchView }: OperatoriRe
                                     })}
                                     {todayRows.length === 0 && (
                                         <tr><td colSpan={9} className="text-center py-4 text-theme-text-muted">Nessun operatore caricato</td></tr>
+                                    )}
+                                    {todayRows.length > 0 && ricercaOperatore.trim() !== '' && !todayRows.some(r => corrispondeRicerca(ricercaOperatore, [r.operatore.nome, r.operatore.cognome, `${r.operatore.nome} ${r.operatore.cognome || ''}`, r.operatore.email, r.operatore.ruolo])) && (
+                                        <tr><td colSpan={9} className="text-center py-4 text-theme-text-muted">Nessun operatore trovato</td></tr>
                                     )}
                                 </tbody>
                             </table>
