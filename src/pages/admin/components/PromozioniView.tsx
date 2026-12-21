@@ -47,6 +47,11 @@ interface Promozione {
   visibile_sito: boolean
   ordine: number
   created_at: string
+  // 21/12/2026 (direzione): 'ricarica_wallet' = paghi ricarica_importo e
+  // ricevi ricarica_credito nel wallet. Prima della migrazione manca: noleggio.
+  tipo?: string | null
+  ricarica_importo?: number | null
+  ricarica_credito?: number | null
 }
 
 interface Bozza {
@@ -68,6 +73,9 @@ interface Bozza {
   attiva: boolean
   visibile_sito: boolean
   ordine: string
+  tipo: 'noleggio' | 'ricarica_wallet'
+  ricarica_importo: string
+  ricarica_credito: string
 }
 
 const BOZZA_VUOTA: Bozza = {
@@ -77,7 +85,10 @@ const BOZZA_VUOTA: Bozza = {
   noleggio_dal: '', noleggio_al: '', min_giorni: '', max_giorni: '',
   visibile_dal: '', visibile_al: '', posti_totali: '',
   attiva: true, visibile_sito: true, ordine: '0',
+  tipo: 'noleggio', ricarica_importo: '', ricarica_credito: '',
 }
+
+const eRicarica = (p: { tipo?: string | null }) => p.tipo === 'ricarica_wallet'
 
 const ANNULLATE = ['cancelled', 'annullata', 'rejected']
 
@@ -158,6 +169,22 @@ export default function PromozioniView({ apriNuovaRichiesta, onRichiestaGestita 
           c.incasso += (Number(b.price_total) || 0) / 100
           conti[b.promo_id] = c
         }
+        // Promozioni Ricarica Wallet: i posti sono le ricariche pagate.
+        if (lista.some(eRicarica)) {
+          const { data: ric, error: errRic } = await supabase
+            .from('credit_wallet_purchases')
+            .select('package_id, recharge_amount, payment_status')
+            .like('package_id', 'promo:%')
+          if (errRic) console.warn('Promozioni: ricariche non lette', errRic.message)
+          for (const r of (ric || []) as { package_id: string | null; recharge_amount: number | null; payment_status: string | null }[]) {
+            if (!['succeeded', 'completed', 'paid'].includes(String(r.payment_status || '').toLowerCase())) continue
+            const id = String(r.package_id || '').replace(/^promo:/, '')
+            const c = conti[id] || { posti: 0, incasso: 0 }
+            c.posti += 1
+            c.incasso += Number(r.recharge_amount) || 0
+            conti[id] = c
+          }
+        }
         setNumeri(conti)
       } else {
         setNumeri({})
@@ -221,6 +248,9 @@ export default function PromozioniView({ apriNuovaRichiesta, onRichiestaGestita 
       attiva: p.attiva,
       visibile_sito: p.visibile_sito,
       ordine: String(p.ordine ?? 0),
+      tipo: eRicarica(p) ? 'ricarica_wallet' : 'noleggio',
+      ricarica_importo: p.ricarica_importo != null ? String(p.ricarica_importo) : '',
+      ricarica_credito: p.ricarica_credito != null ? String(p.ricarica_credito) : '',
     }
   }
 
@@ -293,8 +323,65 @@ export default function PromozioniView({ apriNuovaRichiesta, onRichiestaGestita 
     })
   }
 
+  // 21/12/2026: promozione Ricarica Wallet. Niente veicoli ne' date di
+  // noleggio: il cliente paga ricarica_importo e riceve ricarica_credito.
+  async function salvaRicarica() {
+    const importo = numeroOppureNull(bozza.ricarica_importo)
+    const credito = numeroOppureNull(bozza.ricarica_credito)
+    if (importo === null || importo <= 0) return toast.error('Serve l\'importo che il cliente paga (maggiore di zero)')
+    if (credito === null || credito < importo) return toast.error('Il credito che riceve deve essere almeno uguale a quello che paga')
+    if (bozza.visibile_dal && bozza.visibile_al && bozza.visibile_al < bozza.visibile_dal) return toast.error('La visibilita sul sito finisce prima di iniziare')
+    const posti = interoOppureNull(bozza.posti_totali)
+    if (posti !== null && posti < 0) return toast.error('Posti: un numero da 0 in su, oppure vuoto per illimitati')
+    const riga = {
+      titolo: bozza.titolo.trim(),
+      titolo_en: bozza.titolo_en.trim() || null,
+      descrizione: bozza.descrizione.trim() || null,
+      descrizione_en: bozza.descrizione_en.trim() || null,
+      foto_urls: bozza.foto_urls,
+      business: 'terra',
+      tipo: 'ricarica_wallet',
+      ricarica_importo: importo,
+      ricarica_credito: credito,
+      veicoli: [],
+      prezzo_giorno: 0,
+      prezzo_listino_giorno: null,
+      noleggio_dal: null,
+      noleggio_al: null,
+      min_giorni: null,
+      max_giorni: null,
+      visibile_dal: giornoAIso(bozza.visibile_dal, false),
+      visibile_al: giornoAIso(bozza.visibile_al, true),
+      posti_totali: posti,
+      attiva: bozza.attiva,
+      visibile_sito: bozza.visibile_sito,
+      ordine: interoOppureNull(bozza.ordine) ?? 0,
+    }
+    setSalvataggio(true)
+    try {
+      const { error } = inModifica
+        ? await supabase.from('promozioni').update(riga).eq('id', inModifica.id)
+        : await supabase.from('promozioni').insert(riga)
+      if (error) {
+        if (/tipo|ricarica_|null value/i.test(error.message)) {
+          throw new Error('manca la migrazione 20261221_promo_ricarica_wallet.sql nel database')
+        }
+        throw error
+      }
+      toast.success(inModifica ? 'Promozione aggiornata' : 'Promozione creata')
+      setModale(null)
+      await carica()
+    } catch (e) {
+      console.error(e)
+      toast.error('Salvataggio non riuscito: ' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setSalvataggio(false)
+    }
+  }
+
   async function salva() {
     if (!bozza.titolo.trim()) return toast.error('Serve il titolo della promozione')
+    if (bozza.tipo === 'ricarica_wallet') return salvaRicarica()
     if (!bozza.veicoli.length) return toast.error('Scegli almeno un veicolo')
     const prezzo = numeroOppureNull(bozza.prezzo_giorno)
     if (prezzo === null || prezzo <= 0) return toast.error('Serve il prezzo al giorno della promozione (maggiore di zero)')
@@ -380,7 +467,8 @@ export default function PromozioniView({ apriNuovaRichiesta, onRichiestaGestita 
             {promozioni.map(p => {
               const n = numeri[p.id] || { posti: 0, incasso: 0 }
               const esaurita = p.posti_totali !== null && n.posti >= p.posti_totali
-              const scaduta = p.noleggio_al < oggi
+              const ricarica = eRicarica(p)
+              const scaduta = !ricarica && !!p.noleggio_al && p.noleggio_al < oggi
               const copertina = Array.isArray(p.foto_urls) ? p.foto_urls[0] : undefined
               return (
                 <div key={p.id} className="bg-theme-bg-tertiary border border-theme-border rounded-lg overflow-hidden flex flex-col">
@@ -390,9 +478,16 @@ export default function PromozioniView({ apriNuovaRichiesta, onRichiestaGestita 
                   <div className="p-4 flex-1 flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className="text-[10px] uppercase tracking-wide text-dr7-gold font-semibold">Promozione</span>
+                        <span className="text-[10px] uppercase tracking-wide text-dr7-gold font-semibold">{ricarica ? 'Promozione Ricarica Wallet' : 'Promozione'}</span>
                         <h3 className="font-bold text-theme-text-primary leading-tight">{p.titolo}</h3>
                       </div>
+                      {ricarica ? (
+                      <div className="text-right whitespace-nowrap">
+                        <span className="text-xs text-theme-text-muted">paga </span>
+                        <span className="text-lg font-bold text-dr7-gold">{euro(Number(p.ricarica_importo) || 0)}</span>
+                        <p className="text-xs text-theme-text-muted">riceve {euro(Number(p.ricarica_credito) || 0)}</p>
+                      </div>
+                      ) : (
                       <div className="text-right whitespace-nowrap">
                         <span className="text-lg font-bold text-dr7-gold">{euro(p.prezzo_giorno)}</span>
                         <span className="text-xs text-theme-text-muted"> /giorno</span>
@@ -400,17 +495,26 @@ export default function PromozioniView({ apriNuovaRichiesta, onRichiestaGestita 
                           <p className="text-xs text-theme-text-muted line-through">{euro(p.prezzo_listino_giorno)}</p>
                         )}
                       </div>
+                      )}
                     </div>
                     {p.descrizione && <p className="text-sm text-theme-text-muted line-clamp-2">{p.descrizione}</p>}
 
                     <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                      {ricarica ? (<>
+                        <dt className="text-theme-text-muted">Bonus</dt>
+                        <dd className="text-theme-text-primary text-right">
+                          {euro((Number(p.ricarica_credito) || 0) - (Number(p.ricarica_importo) || 0))}
+                          {Number(p.ricarica_importo) > 0 ? ` (+${Math.round(((Number(p.ricarica_credito) - Number(p.ricarica_importo)) / Number(p.ricarica_importo)) * 100)}%)` : ''}
+                        </dd>
+                      </>) : (<>
                       <dt className="text-theme-text-muted">Noleggio</dt>
                       <dd className="text-theme-text-primary text-right">{dataIt(p.noleggio_dal)} - {dataIt(p.noleggio_al)}</dd>
                       <dt className="text-theme-text-muted">Giorni</dt>
                       <dd className="text-theme-text-primary text-right">
                         {p.min_giorni || p.max_giorni ? `${p.min_giorni ? `min ${p.min_giorni}` : ''}${p.min_giorni && p.max_giorni ? ' · ' : ''}${p.max_giorni ? `max ${p.max_giorni}` : ''}` : 'Nessun limite'}
                       </dd>
-                      <dt className="text-theme-text-muted">Prenotazioni</dt>
+                      </>)}
+                      <dt className="text-theme-text-muted">{ricarica ? 'Ricariche' : 'Prenotazioni'}</dt>
                       <dd className="text-theme-text-primary text-right">{n.posti}{p.posti_totali !== null ? ` / ${p.posti_totali}` : ' (posti illimitati)'}</dd>
                       <dt className="text-theme-text-muted">Incasso</dt>
                       <dd className="text-theme-text-primary text-right">{euro(n.incasso)}</dd>
@@ -468,6 +572,24 @@ export default function PromozioniView({ apriNuovaRichiesta, onRichiestaGestita 
             </div>
 
             <div className="p-6 space-y-5">
+              {/* 21/12/2026: tipo di promozione */}
+              <div>
+                <label className="text-sm text-theme-text-secondary mb-1 block">Tipo di promozione</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {([['noleggio', 'Noleggio', 'Prezzo al giorno su veicoli e date'], ['ricarica_wallet', 'Ricarica Wallet', 'Paga X, riceve Y nel wallet in automatico']] as const).map(([valore, nome, spiega]) => (
+                    <button
+                      key={valore}
+                      type="button"
+                      onClick={() => setBozza(b => ({ ...b, tipo: valore }))}
+                      className={`text-left px-3 py-2 rounded-lg border text-sm transition-colors ${bozza.tipo === valore ? 'border-dr7-gold bg-dr7-gold/15 text-theme-text-primary' : 'border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover'}`}
+                    >
+                      <span className="font-medium block">{nome}</span>
+                      <span className="text-xs text-theme-text-muted">{spiega}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <p className="text-xs text-theme-text-muted bg-theme-bg-tertiary border border-theme-border rounded-lg px-3 py-2">
                 Cauzione, assicurazione e km: come una prenotazione normale (dipendono dal cliente: Fascia, residenza).
                 La promozione cambia solo il prezzo dei giorni di noleggio.
@@ -528,6 +650,36 @@ export default function PromozioniView({ apriNuovaRichiesta, onRichiestaGestita 
                 <p className="mt-1 text-xs text-theme-text-muted">Puoi selezionare piu foto insieme. La prima e la copertina; usa &lt; &gt; per cambiare l'ordine.</p>
               </div>
 
+              {bozza.tipo === 'ricarica_wallet' && (
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="text-sm text-theme-text-secondary mb-1 block">Il cliente paga (€) *</label>
+                    <MoneyInput value={bozza.ricarica_importo} onChange={v => setBozza(b => ({ ...b, ricarica_importo: v }))} placeholder="20000" className={campo} />
+                  </div>
+                  <div>
+                    <label className="text-sm text-theme-text-secondary mb-1 block">Riceve nel wallet (€) *</label>
+                    <MoneyInput value={bozza.ricarica_credito} onChange={v => setBozza(b => ({ ...b, ricarica_credito: v }))} placeholder="55000" className={campo} />
+                  </div>
+                  <div>
+                    <label className="text-sm text-theme-text-secondary mb-1 block">Posti</label>
+                    <input type="text" inputMode="numeric" value={bozza.posti_totali} onChange={e => setBozza(b => ({ ...b, posti_totali: e.target.value.replace(/\D/g, '') }))} placeholder="Vuoto = illimitati" className={campo} />
+                  </div>
+                </div>
+                {(() => {
+                  const imp = numeroOppureNull(bozza.ricarica_importo)
+                  const cred = numeroOppureNull(bozza.ricarica_credito)
+                  if (imp === null || cred === null || imp <= 0 || cred < imp) return null
+                  return (
+                    <p className="text-xs text-theme-text-muted">
+                      Bonus {euro(cred - imp)} (+{Math.round(((cred - imp) / imp) * 100)}%). Dopo il pagamento con carta il credito arriva da solo nel wallet del cliente.
+                    </p>
+                  )
+                })()}
+              </div>
+              )}
+
+              {bozza.tipo !== 'ricarica_wallet' && (<>
               {/* Veicoli */}
               <div>
                 <label className="text-sm text-theme-text-secondary mb-1 block">Veicoli in promozione *</label>
@@ -600,6 +752,7 @@ export default function PromozioniView({ apriNuovaRichiesta, onRichiestaGestita 
                 </div>
               </div>
               <p className="-mt-3 text-xs text-theme-text-muted">Ritiro e riconsegna devono stare dentro queste date.</p>
+              </>)}
 
               {/* Visibilita' sul sito */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

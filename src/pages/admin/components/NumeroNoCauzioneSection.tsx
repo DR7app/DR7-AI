@@ -79,7 +79,7 @@ export default function NumeroNoCauzioneSection({ readOnly = false }: { readOnly
       <div>
         <h3 className="text-base font-semibold text-theme-text-primary">Numero richieste No Cauzione</h3>
         <p className="text-sm text-theme-text-muted mt-1">
-          Le richieste "No Cauzione" dal sito (riepilogo e codice NC-) arrivano su WhatsApp a questi numeri.
+          Le richieste "No Cauzione" dal sito (riepilogo e codice No Cauzione) arrivano su WhatsApp a questi numeri.
           Scegli il paese dalla bandiera; con "+ Aggiungi numero" la richiesta arriva a piu' persone.
         </p>
       </div>
