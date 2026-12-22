@@ -35,6 +35,11 @@ interface Rifiuto {
   precisione_m: number | null
   motivo: string | null
   creato_il: string
+  tipo?: string | null
+  approvato_il?: string | null
+}
+const ETICHETTA_TIPO: Record<string, string> = {
+  entrata: 'Entrata', pausa_inizio: 'Inizio pausa', pausa_fine: 'Fine pausa', uscita: 'Uscita',
 }
 const quando = (iso: string) => new Date(iso).toLocaleString('it-IT', {
   timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -56,6 +61,8 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
   const [ritardo, setRitardo] = useState<string | null>(null)
   // 21/12/2026: ultime timbrature rifiutate (tabella timbratura_rifiuti, migrazione 20261221).
   const [rifiuti, setRifiuti] = useState<Rifiuto[]>([])
+  // 22/12/2026 (direzione): la rete di QUESTO dispositivo, come la lista WiFi del computer.
+  const [miaRete, setMiaRete] = useState<string | null>(null)
 
   useEffect(() => {
     void (async () => {
@@ -72,14 +79,44 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
         if (!errRit && rit) setRitardo(String((rit as { promemoria_ritardo_min: number | null }).promemoria_ritardo_min ?? 5))
         const { data } = await supabase
           .from('timbratura_rifiuti')
-          .select('id, operatore, rete, distanza_m, precisione_m, motivo, creato_il')
+          .select('*')
           .order('creato_il', { ascending: false })
           .limit(15)
         setRifiuti((data || []) as Rifiuto[])
+        const { data: mia } = await supabase.rpc('timbratura_mia_rete')
+        if (typeof mia === 'string' && mia) setMiaRete(mia)
       }
       setLoading(false)
     })()
   }, [])
+
+  // 22/12/2026 (direzione): "Autorizza questa rete" salvava solo premendo Salva in fondo:
+  // la rete restava non autorizzata. Adesso le reti si salvano subito.
+  async function salvaReti(nuove: ReteTimbratura[], messaggio: string) {
+    const { data, error } = await supabase.from('timbratura_regole').update({ reti: nuove }).eq('id', 'main').select('id')
+    if (error) { toast.error('Errore: ' + error.message); return false }
+    if (!data?.length) { toast.error('Solo la direzione può cambiare le reti'); return false }
+    setReti(nuove)
+    toast.success(messaggio)
+    return true
+  }
+
+  async function approvaRifiuto(x: Rifiuto) {
+    const tipo = x.tipo ? ETICHETTA_TIPO[x.tipo] || x.tipo : 'timbratura'
+    if (!window.confirm(`Registrare ${tipo} di ${x.operatore || 'operatore'} alle ${quando(x.creato_il)}?`)) return
+    setLavoro('approva:' + x.id)
+    try {
+      const { error } = await supabase.rpc('timbratura_approva_rifiuto', { p_id: x.id })
+      if (error) throw error
+      setRifiuti(rs => rs.map(r => r.id === x.id ? { ...r, approvato_il: new Date().toISOString() } : r))
+      toast.success(`${tipo} registrata alle ${quando(x.creato_il)}`)
+    } catch (e) {
+      const msg = (e as { message?: string; code?: string })
+      toast.error(msg.code === 'PGRST202' ? 'Manca la migrazione 20261222_timbratura_approva.sql' : 'Errore: ' + (msg.message || 'riprova'))
+    } finally {
+      setLavoro(null)
+    }
+  }
 
   async function autorizzaRete() {
     setLavoro('rete')
@@ -88,10 +125,11 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
       if (error) throw error
       const rete = typeof data === 'string' ? data : ''
       if (!rete) { toast.error('Rete non riconosciuta. Riprova.'); return }
+      setMiaRete(rete)
       if (reti.some(r => r.rete === rete)) { toast('Questa rete è già autorizzata'); return }
-      const nome = window.prompt('Nome di questa rete (es. WiFi ufficio)', 'WiFi sede') || 'WiFi sede'
-      setReti(rs => [...rs, { rete, nome: nome.trim(), aggiunta_il: new Date().toISOString() }])
-      toast.success('Rete aggiunta: ricordati di salvare')
+      const nome = window.prompt('Nome di questa rete (es. DR7hall)', 'DR7hall')
+      if (nome === null) return
+      await salvaReti([...reti, { rete, nome: nome.trim() || 'WiFi sede', aggiunta_il: new Date().toISOString() }], 'Rete autorizzata e salvata')
     } catch (e) {
       toast.error('Errore: ' + ((e as { message?: string })?.message || 'riprova'))
     } finally {
@@ -202,22 +240,36 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
         <div>
           <h4 className="text-sm font-semibold text-theme-text-primary">Reti WiFi autorizzate</h4>
           <p className="text-xs text-theme-text-muted mt-1">
-            Collegati al WiFi della sede (non ai dati mobili) e premi "Autorizza questa rete". Funziona se la connessione della sede ha un IP fisso:
-            se il provider lo cambia, la rete va autorizzata di nuovo. Se un telefono non passa, ripeti dal suo telefono collegato al WiFi.
+            Collegati al WiFi della sede (non ai dati mobili) e premi "Autorizza questa rete": si salva subito. Un sito non può leggere il nome
+            del WiFi (DR7hall): la rete si riconosce dalla linea internet della sede, e il nome lo scrivi tu. Se un telefono non passa,
+            la sua rete compare sotto in "Timbrature rifiutate" e la autorizzi da lì.
           </p>
         </div>
-        {reti.length === 0 && <p className="text-sm text-theme-text-muted">Nessuna rete autorizzata.</p>}
-        {reti.map(r => (
-          <div key={r.rete} className="flex items-center gap-3 text-sm">
-            <span className="text-theme-text-primary font-medium">{r.nome || 'Rete'}</span>
-            <span className="font-mono text-xs text-theme-text-muted">{r.rete}</span>
-            {!readOnly && (
-              <button onClick={() => setReti(rs => rs.filter(x => x.rete !== r.rete))} className="ml-auto text-xs text-red-600 dark:text-red-400 hover:underline">
-                Rimuovi
-              </button>
-            )}
+        <div className="rounded-lg border border-theme-border divide-y divide-theme-border max-w-xl">
+          <div className="flex items-center gap-3 px-3 py-2 text-sm bg-theme-bg-primary rounded-t-lg">
+            <span className={`w-2 h-2 rounded-full ${miaRete && reti.some(r => r.rete === miaRete) ? 'bg-emerald-500' : 'bg-zinc-400 dark:bg-zinc-500'}`} />
+            <span className="text-theme-text-secondary">Questo dispositivo:</span>
+            <span className="text-theme-text-primary font-medium">
+              {!miaRete ? 'rete non letta' : reti.find(r => r.rete === miaRete)?.nome || 'rete NON autorizzata'}
+            </span>
+            {miaRete && <span className="font-mono text-xs text-theme-text-muted ml-auto">{miaRete}</span>}
           </div>
-        ))}
+          {reti.length === 0 && <p className="px-3 py-2 text-sm text-theme-text-muted">Nessuna rete autorizzata.</p>}
+          {reti.map(r => (
+            <div key={r.rete} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <span className="text-theme-text-primary font-medium">{r.nome || 'Rete'}</span>
+              {r.rete === miaRete && <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Connesso</span>}
+              <span className="font-mono text-xs text-theme-text-muted">{r.rete}</span>
+              {!readOnly && (
+                <button
+                  onClick={() => { if (window.confirm(`Togliere la rete "${r.nome || r.rete}"?`)) void salvaReti(reti.filter(x => x.rete !== r.rete), 'Rete tolta') }}
+                  className="ml-auto text-xs text-red-600 dark:text-red-400 hover:underline">
+                  Rimuovi
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
         {!readOnly && (
           <button onClick={autorizzaRete} disabled={lavoro !== null} className={btnSec}>
             {lavoro === 'rete' ? 'Lettura rete...' : 'Autorizza questa rete'}
@@ -229,8 +281,8 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
         <div>
           <h4 className="text-sm font-semibold text-theme-text-primary">Timbrature rifiutate</h4>
           <p className="text-xs text-theme-text-muted mt-1">
-            Le ultime timbrature non registrate, con la rete da cui arrivavano. Se la persona era in sede sul WiFi,
-            premi "Autorizza questa rete" e poi Salva: da quel momento la sua rete passa.
+            Le ultime timbrature non registrate. Se la persona era davvero in sede: "Approva" la registra all'ora in cui
+            ha premuto il pulsante; "Autorizza questa rete" fa passare il suo telefono dalla prossima volta.
           </p>
         </div>
         {rifiuti.length === 0 && <p className="text-sm text-theme-text-muted">Nessuna timbratura rifiutata.</p>}
@@ -240,20 +292,33 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
             <div key={x.id} className="rounded-lg border border-theme-border p-3 text-sm space-y-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium text-theme-text-primary">{x.operatore || 'Operatore'}</span>
+                {x.tipo && <span className="text-xs font-medium text-theme-text-secondary">{ETICHETTA_TIPO[x.tipo] || x.tipo}</span>}
                 <span className="text-xs text-theme-text-muted">{quando(x.creato_il)}</span>
                 {x.rete && <span className="font-mono text-xs text-theme-text-muted">{x.rete}</span>}
-                {!readOnly && x.rete && (
-                  giaAutorizzata
-                    ? <span className="ml-auto text-xs text-theme-text-muted">Rete autorizzata</span>
+                <span className="ml-auto flex items-center gap-3">
+                  {!readOnly && x.rete && (
+                    giaAutorizzata
+                      ? <span className="text-xs text-theme-text-muted">Rete autorizzata</span>
+                      : <button
+                          onClick={() => {
+                            const nome = window.prompt('Nome di questa rete (es. DR7hall)', 'DR7hall')
+                            if (nome === null) return
+                            void salvaReti([...reti, { rete: x.rete as string, nome: nome.trim() || 'WiFi sede', aggiunta_il: new Date().toISOString() }], 'Rete autorizzata e salvata')
+                          }}
+                          className="text-xs font-medium text-theme-text-primary underline">
+                          Autorizza questa rete
+                        </button>
+                  )}
+                  {!readOnly && (x.approvato_il
+                    ? <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Approvata</span>
                     : <button
-                        onClick={() => {
-                          setReti(rs => [...rs, { rete: x.rete as string, nome: `WiFi (da ${x.operatore || 'operatore'})`, aggiunta_il: new Date().toISOString() }])
-                          toast.success('Rete aggiunta: ricordati di salvare')
-                        }}
-                        className="ml-auto text-xs font-medium text-theme-text-primary underline">
-                        Autorizza questa rete
+                        onClick={() => void approvaRifiuto(x)}
+                        disabled={lavoro !== null}
+                        className="px-2 py-1 rounded-md text-xs font-medium border border-theme-border text-theme-text-primary hover:bg-theme-bg-hover disabled:opacity-50">
+                        {lavoro === 'approva:' + x.id ? 'Registro...' : 'Approva'}
                       </button>
-                )}
+                  )}
+                </span>
               </div>
               {x.motivo && <p className="text-xs text-theme-text-secondary">{x.motivo}</p>}
             </div>
