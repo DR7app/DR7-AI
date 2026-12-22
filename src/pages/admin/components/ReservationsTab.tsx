@@ -11071,9 +11071,12 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                     setGaranteVeicolo(g => !g || g.n === n ? null : g.n > n ? { ...g, n: g.n - 1 } : g)
                   }
                   return (
-                    <div key={`guarantor-card-${n}`} className="rounded-lg border border-theme-border bg-theme-bg-primary overflow-hidden">
+                    // 22/12/2026 (direzione): "barra di ricerca nascosta". overflow-hidden
+                    // tagliava la lista dei risultati di Cerca Cliente: si vedeva solo una
+                    // riga blu sotto il campo. Angoli arrotondati ora sull'intestazione.
+                    <div key={`guarantor-card-${n}`} className="rounded-lg border border-theme-border bg-theme-bg-primary">
                       {/* Header bar — dark title style (matches contract design) */}
-                      <div className="flex items-center justify-between px-4 py-2.5 bg-theme-bg-tertiary border-b border-theme-border">
+                      <div className="flex items-center justify-between px-4 py-2.5 bg-theme-bg-tertiary border-b border-theme-border rounded-t-lg">
                         <h5 className="text-theme-text-primary text-sm font-bold tracking-wide uppercase">
                           {n}° Garante / Fideiussore Solidale
                         </h5>

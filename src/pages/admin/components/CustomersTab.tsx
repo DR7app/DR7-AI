@@ -2608,6 +2608,34 @@ export default function CustomersTab() {
               <Button onClick={() => handleEdit(customer)} variant="secondary" className="text-xs py-1 px-2 bg-green-900 hover:bg-green-800 flex-1">
                 Modifica
               </Button>
+              {/* 22/12/2026 (direzione): dal telefono mancavano link di pagamento e
+                  pre-autorizzazione, c'erano solo da computer ("Gestisci"). */}
+              <GestisciMenu
+                sections={[{
+                  actions: [
+                    {
+                      label: 'Link pagamento',
+                      onClick: () => {
+                        setLinkTipo('pagamento')
+                        setLinkPagamentoCliente(customer)
+                        setLinkImporto('')
+                        setLinkDescrizione('')
+                        setLinkOre('24')
+                      },
+                    },
+                    {
+                      label: 'Link pre-autorizzazione',
+                      onClick: () => {
+                        setLinkTipo('preauth')
+                        setLinkPagamentoCliente(customer)
+                        setLinkImporto('')
+                        setLinkDescrizione('')
+                        setLinkOre('24')
+                      },
+                    },
+                  ],
+                }]}
+              />
               <Button onClick={() => handleDelete(customer.id)} variant="secondary" className="text-xs py-1 px-2 bg-red-900 hover:bg-red-800">
                 ×
               </Button>
