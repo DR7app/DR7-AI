@@ -20,6 +20,7 @@ import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { conSystemControl } from './utils/systemControl'
 import { dataRata, testoAccontoRicorrente, type FrequenzaAcconto } from '../../src/utils/accontiRicorrenti'
+import { inviaLinkCarta } from './utils/accontoRicorrenteCarta'
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || ''
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
@@ -116,6 +117,35 @@ const giro = async () => {
   const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, { auth: { autoRefreshToken: false, persistSession: false } })
   const oggi = oggiRoma()
   const esiti = { trattenute: 0, addebitate: 0, rifiutate: 0, in_pausa: 0 }
+
+  // 22/12/2026 (audio 22:50): piani con la carta in attesa. Autorizzazione
+  // firmata -> se la carta c'e' gia' si parte, altrimenti link per registrarla.
+  const { data: inAttesa } = await sb.from('acconti_ricorrenti')
+    .select('*').eq('stato', 'in_attesa').not('firma_request_id', 'is', null).limit(50)
+  for (const p of inAttesa || []) {
+    try {
+      if (!p.firmato_il) {
+        const { data: firma } = await sb.from('signature_requests').select('status, signed_at').eq('id', p.firma_request_id).maybeSingle()
+        if (firma?.status !== 'signed') continue
+        p.firmato_il = firma.signed_at || new Date().toISOString()
+        await sb.from('acconti_ricorrenti').update({ firmato_il: p.firmato_il }).eq('id', p.id)
+      }
+      if (p.contract_id) {
+        await sb.from('acconti_ricorrenti').update({ stato: 'attivo', ultimo_esito: 'Autorizzazione firmata' }).eq('id', p.id)
+      } else if (!p.link_carta_inviato_at) {
+        // Si segna prima di mandare: due giri insieme non mandano due link.
+        const { data: presa } = await sb.from('acconti_ricorrenti').update({ link_carta_inviato_at: new Date().toISOString() })
+          .eq('id', p.id).is('link_carta_inviato_at', null).select('id')
+        if (presa && presa.length) {
+          await inviaLinkCarta(sb, p).catch(async (e: unknown) => {
+            await sb.from('acconti_ricorrenti').update({ link_carta_inviato_at: null, errore_avvio: String(e instanceof Error ? e.message : e).slice(0, 300) }).eq('id', p.id)
+          })
+        }
+      }
+    } catch (e) {
+      console.warn('[acconti-ricorrenti-cron] piano in attesa:', p.id, e)
+    }
+  }
 
   const { data: piani, error } = await sb.from('acconti_ricorrenti')
     .select('*').eq('stato', 'attivo').lte('prossima_data', oggi).order('prossima_data').limit(100)

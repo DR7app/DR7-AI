@@ -8,7 +8,7 @@
 
 export type FrequenzaAcconto = 'settimanale' | 'bisettimanale' | 'mensile' | 'annuale'
 export type MetodoAcconto = 'busta_paga' | 'carta'
-export type StatoAcconto = 'attivo' | 'in_pausa' | 'concluso' | 'annullato'
+export type StatoAcconto = 'in_attesa' | 'attivo' | 'in_pausa' | 'concluso' | 'annullato'
 
 export const ETICHETTA_FREQUENZA: Record<FrequenzaAcconto, string> = {
   settimanale: 'Ogni settimana',
@@ -21,6 +21,7 @@ export const ETICHETTA_METODO: Record<MetodoAcconto, string> = {
   carta: 'Addebito sulla carta',
 }
 export const ETICHETTA_STATO: Record<StatoAcconto, string> = {
+  in_attesa: 'In attesa di firma / carta',
   attivo: 'Attivo',
   in_pausa: 'In pausa',
   concluso: 'Concluso',
@@ -46,6 +47,14 @@ export interface PianoAccontoRicorrente {
   ultimo_esito: string | null
   ultimo_tentativo: string | null
   creato_il: string
+  // 22/12/2026 (audio 22:50): autorizzazione all'addebito e link della carta.
+  riferimento?: string | null
+  documento_url?: string | null
+  firma_request_id?: string | null
+  firma_inviata_at?: string | null
+  firmato_il?: string | null
+  link_carta_inviato_at?: string | null
+  errore_avvio?: string | null
 }
 
 const giorniNelMese = (anno: number, mese0: number) => new Date(Date.UTC(anno, mese0 + 1, 0)).getUTCDate()

@@ -3,6 +3,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '../../../supabaseClient'
 import EuropeanDateInput from '../../../components/EuropeanDateInput'
 import { listCardsFromMetadata } from '../../../utils/nexiCards'
+import { authFetch } from '../../../utils/authFetch'
 import {
   ETICHETTA_FREQUENZA,
   ETICHETTA_METODO,
@@ -47,7 +48,10 @@ export default function AccontiRicorrentiSection({ operatori, creatoDa }: { oper
   const [metodo, setMetodo] = useState<MetodoAcconto>('busta_paga')
   const [ricerca, setRicerca] = useState('')
   const [clienti, setClienti] = useState<ClienteCarta[]>([])
-  const [carta, setCarta] = useState<{ clienteId: string; contractId: string; label: string } | null>(null)
+  // 22/12/2026 (audio 22:50): la carta puo' mancare. Si sceglie la scheda cliente
+  // del dipendente; senza carta, dopo la firma dell'autorizzazione gli arriva il link.
+  const [carta, setCarta] = useState<{ clienteId: string; contractId: string | null; label: string } | null>(null)
+  const [lavoro, setLavoro] = useState<string | null>(null)
 
   async function carica() {
     const { data, error } = await supabase.from('acconti_ricorrenti').select('*').order('creato_il', { ascending: false }).limit(200)
@@ -93,11 +97,11 @@ export default function AccontiRicorrentiSection({ operatori, creatoDa }: { oper
     if (!(n >= 1 && n <= 520)) { toast.error('Numero di rate tra 1 e 520'); return }
     if (!inizio) { toast.error('Scegli la data della prima rata'); return }
     if (!causale.trim()) { toast.error('Scrivi la causale (es. Telefono a rate): finisce nel messaggio'); return }
-    if (metodo === 'carta' && !carta) { toast.error('Scegli la carta da addebitare'); return }
-    const msg = `${op.nome}: ${n} rate da ${eur(cents)} (${ETICHETTA_FREQUENZA[frequenza].toLowerCase()}), totale ${eur(cents * n)}, ${metodo === 'carta' ? 'addebitate sulla carta' : 'scalate dalla busta paga'}. Prima rata il ${itDate(inizio)}. Confermi?`
+    if (metodo === 'carta' && !carta) { toast.error('Scegli la scheda cliente del dipendente (con o senza carta)'); return }
+    const msg = `${op.nome}: ${n} rate da ${eur(cents)} (${ETICHETTA_FREQUENZA[frequenza].toLowerCase()}), totale ${eur(cents * n)}, ${metodo === 'carta' ? 'addebitate sulla carta' : 'scalate dalla busta paga'}. Prima rata il ${itDate(inizio)}.${metodo === 'carta' ? `\n\nGli arriva subito l'autorizzazione all'addebito da firmare${carta?.contractId ? '' : ', poi il link per registrare la carta'}.` : ''} Confermi?`
     if (!window.confirm(msg)) return
     setSaving(true)
-    const { error } = await supabase.from('acconti_ricorrenti').insert({
+    const { data: nuovo, error } = await supabase.from('acconti_ricorrenti').insert({
       operatore_id: op.id,
       operatore_nome: op.nome,
       importo_cents: cents,
@@ -108,15 +112,40 @@ export default function AccontiRicorrentiSection({ operatori, creatoDa }: { oper
       causale: causale.trim(),
       metodo,
       cliente_id: metodo === 'carta' ? carta?.clienteId : null,
-      contract_id: metodo === 'carta' ? carta?.contractId : null,
-      carta_label: metodo === 'carta' ? carta?.label : null,
+      contract_id: metodo === 'carta' ? carta?.contractId || null : null,
+      carta_label: metodo === 'carta' && carta?.contractId ? carta.label : null,
+      // Con la carta si parte dopo la firma dell'autorizzazione (e la carta).
+      stato: metodo === 'carta' ? 'in_attesa' : 'attivo',
       creato_da: creatoDa,
-    })
+    }).select('id').maybeSingle()
+    if (error) {
+      setSaving(false)
+      toast.error(/in_attesa|stato_check|carta_cliente|acconti_ricorrenti_carta/.test(error.message)
+        ? 'Manca la migrazione 20261223_acconti_ricorrenti_carta.sql' : 'Errore: ' + error.message)
+      return
+    }
+    if (metodo === 'carta' && nuovo?.id) await avvia(nuovo.id, 'firma')
     setSaving(false)
-    if (error) { toast.error('Errore: ' + error.message); return }
     toast.success('Acconto ricorrente creato')
     setImporto(''); setCausale(''); setCarta(null); setRicerca(''); setAperto(false)
     void carica()
+  }
+
+  async function avvia(pianoId: string, azione: 'firma' | 'link_carta') {
+    setLavoro(azione + ':' + pianoId)
+    try {
+      const r = await authFetch('/.netlify/functions/acconto-ricorrente-avvia', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pianoId, azione }),
+      })
+      const out = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(out.error || `HTTP ${r.status}`)
+      toast.success(azione === 'firma' ? 'Autorizzazione mandata in firma' : out.inviato ? 'Link della carta mandato su WhatsApp' : 'Link creato (WhatsApp non partito: manca il numero)')
+    } catch (e) {
+      toast.error('Errore: ' + (e instanceof Error ? e.message : 'riprova'))
+    } finally {
+      setLavoro(null)
+      void carica()
+    }
   }
 
   async function aggiorna(p: PianoAccontoRicorrente, campi: Partial<PianoAccontoRicorrente>, ok: string) {
@@ -201,20 +230,23 @@ export default function AccontiRicorrentiSection({ operatori, creatoDa }: { oper
               <label className="text-xs text-theme-text-muted block">Carta: cerca la scheda cliente del dipendente (nome, email o telefono)
                 <input value={ricerca} onChange={e => setRicerca(e.target.value)} className={inputCls} placeholder="Cerca..." />
               </label>
-              {carta && <p className="text-sm text-theme-text-primary">Carta scelta: <span className="font-medium">{carta.label}</span></p>}
+              {carta && <p className="text-sm text-theme-text-primary">{carta.contractId ? 'Carta scelta' : 'Scheda scelta (la carta la registra col link)'}: <span className="font-medium">{carta.label}</span></p>}
+              <p className="text-xs text-theme-text-muted">Come l'acquisto dell'auto a rate: prima gli arriva l'autorizzazione all'addebito da firmare, poi (se serve) il link per registrare la carta, poi le rate partono da sole.</p>
               {clienti.map(c => (
                 <div key={c.id} className="rounded-lg border border-theme-border p-2 text-sm">
                   <p className="font-medium text-theme-text-primary">{c.nome}</p>
-                  {c.carte.length === 0
-                    ? <p className="text-xs text-theme-text-muted">Nessuna carta salvata: da Clienti &gt; Gestisci manda al dipendente il "Link pre-autorizzazione" per registrarla.</p>
-                    : <div className="flex flex-wrap gap-2 mt-1">
+                  <div className="flex flex-wrap gap-2 mt-1">
+                    <button onClick={() => setCarta({ clienteId: c.id, contractId: null, label: c.nome })}
+                      className={`px-2 py-1 rounded border text-xs ${carta?.clienteId === c.id && !carta.contractId ? 'border-dr7-gold text-theme-text-primary' : 'border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover'}`}>
+                      {c.carte.length ? 'Nuova carta (link dopo la firma)' : 'Senza carta: link dopo la firma'}
+                    </button>
                         {c.carte.map(k => (
                           <button key={k.contractId} onClick={() => setCarta({ clienteId: c.id, contractId: k.contractId, label: `${k.label} (${c.nome})` })}
                             className={`px-2 py-1 rounded border text-xs ${carta?.contractId === k.contractId ? 'border-dr7-gold text-theme-text-primary' : 'border-theme-border text-theme-text-secondary hover:bg-theme-bg-hover'}`}>
                             {k.label}
                           </button>
                         ))}
-                      </div>}
+                      </div>
                 </div>
               ))}
             </div>
@@ -250,8 +282,28 @@ export default function AccontiRicorrentiSection({ operatori, creatoDa }: { oper
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-theme-text-muted">
                 <span>Rate {p.rate_fatte}/{p.numero_rate} · pagato {eur(p.importo_cents * p.rate_fatte)} di {eur(p.importo_cents * p.numero_rate)}</span>
                 {p.prossima_data && p.stato !== 'concluso' && p.stato !== 'annullato' && <span>Prossima: {itDate(p.prossima_data)}</span>}
+                {p.metodo === 'carta' && p.stato === 'in_attesa' && (
+                  <span>
+                    {!p.firma_inviata_at ? 'Autorizzazione da mandare'
+                      : !p.firmato_il ? `Autorizzazione in firma dal ${itDate(p.firma_inviata_at)}`
+                      : !p.contract_id ? (p.link_carta_inviato_at ? `Firmata · link carta mandato il ${itDate(p.link_carta_inviato_at)}` : 'Firmata · link carta in partenza')
+                      : 'Firmata'}
+                  </span>
+                )}
+                {p.documento_url && <a href={p.documento_url} target="_blank" rel="noreferrer" className="underline">Autorizzazione</a>}
+                {p.errore_avvio && <span className="text-red-600 dark:text-red-400">{p.errore_avvio}</span>}
                 {p.ultimo_esito && <span className={p.ultimo_esito.startsWith('Carta rifiutata') || p.ultimo_esito.startsWith('Esito') ? 'text-red-600 dark:text-red-400' : ''}>{p.ultimo_esito}</span>}
                 <span className="ml-auto flex flex-wrap gap-2">
+                  {p.metodo === 'carta' && p.stato === 'in_attesa' && !p.firmato_il && (
+                    <button className={btnSm} disabled={lavoro !== null} onClick={() => void avvia(p.id, 'firma')}>
+                      {lavoro === 'firma:' + p.id ? 'Invio...' : p.firma_inviata_at ? 'Rimanda autorizzazione' : 'Manda autorizzazione'}
+                    </button>
+                  )}
+                  {p.metodo === 'carta' && p.stato !== 'concluso' && p.stato !== 'annullato' && (p.firmato_il || p.stato !== 'in_attesa') && (
+                    <button className={btnSm} disabled={lavoro !== null} onClick={() => void avvia(p.id, 'link_carta')}>
+                      {lavoro === 'link_carta:' + p.id ? 'Invio...' : p.contract_id ? 'Cambia carta (link)' : 'Manda link carta'}
+                    </button>
+                  )}
                   {p.stato === 'attivo' && <button className={btnSm} onClick={() => void aggiorna(p, { stato: 'in_pausa' }, 'Piano in pausa')}>Pausa</button>}
                   {p.stato === 'in_pausa' && (
                     <button className={btnSm} onClick={() => {
@@ -267,7 +319,7 @@ export default function AccontiRicorrentiSection({ operatori, creatoDa }: { oper
                       }
                     }}>Passa a busta paga</button>
                   )}
-                  {(p.stato === 'attivo' || p.stato === 'in_pausa') && (
+                  {(p.stato === 'attivo' || p.stato === 'in_pausa' || p.stato === 'in_attesa') && (
                     <button className="text-[11px] px-2 py-1 rounded border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10"
                       onClick={() => { if (window.confirm('Annullare il piano? Le rate gia\' fatte restano.')) void aggiorna(p, { stato: 'annullato' }, 'Piano annullato') }}>
                       Annulla

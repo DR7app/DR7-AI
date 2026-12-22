@@ -529,7 +529,7 @@ const gestisci = async (event: HandlerEvent, _context: HandlerContext, inCorso: 
         // esce prima della fine non la perde piu' (vedi utils/cartaSuScheda).
         // Rata, cambio carta e link cliente hanno il loro salvataggio.
         if (isSuccess && contractId && (transaction.booking_id || paymentPurpose === 'cauzione')
-            && paymentPurpose !== 'rata' && paymentPurpose !== 'cambio_carta_rate') {
+            && paymentPurpose !== 'rata' && paymentPurpose !== 'cambio_carta_rate' && paymentPurpose !== 'carta_acconto_ricorrente') {
             inCorso.push(salvaCartaDelPagamento(transaction, contractId, operationId, paymentCircuit, paymentPurpose));
         }
 
@@ -593,6 +593,44 @@ const gestisci = async (event: HandlerEvent, _context: HandlerContext, inCorso: 
                     console.log(`[nexi-payment-callback] Piano ${pianoIdCb}: nuova carta ${contractId} (${etichetta || 'senza numero'})`);
                 } catch (e) {
                     console.error('[nexi-payment-callback] Cambio carta rate non applicato:', e);
+                }
+            }
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'carta_verificata' : 'carta_non_verificata' }) };
+        }
+
+        // ── CARTA DI UN ACCONTO RICORRENTE DEL DIPENDENTE (22/12/2026) ────
+        // Link di verifica a 0 euro (utils/accontoRicorrenteCarta): la carta va
+        // sulla scheda cliente scelta nel piano (per id) e sul piano; se
+        // l'autorizzazione e' gia' firmata il piano parte (attivo).
+        if (paymentPurpose === 'carta_acconto_ricorrente') {
+            const pianoAcc = transaction.metadata?.acconto_piano_id;
+            if (isSuccess && contractId && pianoAcc) {
+                try {
+                    const carta = await leggiCartaNexi(operationId, transaction.order_id, paymentCircuit);
+                    const etichetta = [carta.nexi_card_circuit, carta.nexi_card_masked_pan].filter(Boolean).join(' ') || 'Carta registrata';
+                    const custAcc = transaction.metadata?.customer_id;
+                    if (custAcc) {
+                        const { data: cust } = await supabase.from('customers_extended').select('id, metadata').eq('id', custAcc).maybeSingle();
+                        if (cust) {
+                            await supabase.from('customers_extended').update({
+                                metadata: applyTokenizedCardUpdate(cust.metadata, {
+                                    nexi_contract_id: contractId, nexi_contract_updated: new Date().toISOString(), ...carta,
+                                }),
+                                updated_at: new Date().toISOString(),
+                            }).eq('id', cust.id);
+                        }
+                    }
+                    const { data: pAcc } = await supabase.from('acconti_ricorrenti').select('stato, firmato_il').eq('id', pianoAcc).maybeSingle();
+                    await supabase.from('acconti_ricorrenti').update({
+                        contract_id: contractId,
+                        carta_label: etichetta,
+                        ultimo_tentativo: null,
+                        ...(pAcc?.stato === 'in_attesa' && pAcc?.firmato_il ? { stato: 'attivo' } : {}),
+                        ultimo_esito: 'Carta registrata',
+                    }).eq('id', pianoAcc);
+                    console.log(`[nexi-payment-callback] Acconto ricorrente ${pianoAcc}: carta ${contractId}`);
+                } catch (e) {
+                    console.error('[nexi-payment-callback] Carta acconto ricorrente non applicata:', e);
                 }
             }
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'carta_verificata' : 'carta_non_verificata' }) };
