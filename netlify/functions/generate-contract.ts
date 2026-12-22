@@ -1256,6 +1256,32 @@ export const handler: Handler = async (event) => {
                 }
             }
         }
+        // 22/12/2026 (direzione): "lui ha firmato, il garante non ha fatto in tempo,
+        // ho modificato la prenotazione e gli ha mandato il contratto gia' firmato
+        // solo da lui". Un contratto firmato solo IN PARTE non si riconduce: se
+        // qualcuno ha ancora la firma in attesa, la modifica fa rifirmare TUTTI
+        // (il PDF cambia, quindi anche la firma gia' apposta viene annullata).
+        let firmeIncomplete = false
+        if (reconduct && !reconductBloccatoDa) {
+            try {
+                const { data: ctrIds } = await supabase.from('contracts').select('id').eq('booking_id', bookingId)
+                const ids = (ctrIds || []).map((c: any) => c.id).filter(Boolean)
+                const filtro = ids.length
+                    ? `booking_id.eq.${bookingId},contract_id.in.(${ids.join(',')})`
+                    : `booking_id.eq.${bookingId}`
+                const { data: inAttesa } = await supabase
+                    .from('signature_requests').select('id, role, status')
+                    .or(filtro)
+                    .in('status', ['pending', 'otp_sent', 'otp_verified'])
+                if (inAttesa && inAttesa.length > 0) {
+                    const ruoli = Array.from(new Set(inAttesa.map((r: any) => r.role).filter(Boolean))).join(', ')
+                    reconductBloccatoDa = `firme incomplete${ruoli ? ` (manca: ${ruoli})` : ''}: rifirmano tutti`
+                    firmeIncomplete = true
+                }
+            } catch (attErr: any) {
+                console.warn('[generate-contract] controllo firme in attesa fallito:', attErr?.message)
+            }
+        }
         if (reconductBloccatoDa) {
             console.log(`[generate-contract] reconduct ${bookingId} ANNULLATO — ${reconductBloccatoDa}: il cliente deve rifirmare`)
         }
@@ -2941,7 +2967,9 @@ Il veicolo è coperto da assicurazione Kasko. Il cliente è responsabile per tut
             const perId = new Map<string, { id: string; original_pdf_hash: string | null }>()
             for (const r of [...(signedByBooking || []), ...(signedByContract || [])]) perId.set(r.id, r)
             const signedReqs = Array.from(perId.values())
-            const obsolete = resign
+            // 22/12/2026: firme incomplete alla modifica = rifirmano tutti, anche
+            // chi aveva gia' firmato (anche se la sua firma non ha l'hash salvato).
+            const obsolete = (resign || firmeIncomplete)
                 ? signedReqs
                 : signedReqs.filter(r => r.original_pdf_hash && r.original_pdf_hash !== newPdfHash)
             if (obsolete.length > 0) {
