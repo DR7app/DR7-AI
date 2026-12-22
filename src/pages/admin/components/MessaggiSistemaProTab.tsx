@@ -2640,6 +2640,9 @@ const PRO_MESSAGE_CATEGORIES: { label: string; templates: ProTemplateDef[] }[] =
       { key: 'pro_promemoria_autista',       label: 'Promemoria Servizio Autista', description: 'Promemoria all\'autista 12h prima della corsa straordinaria (var: {nome})' },
       // 21/12/2026: all'operatore che non timbra (scheda operatore > Orario di lavoro).
       { key: 'pro_promemoria_timbratura_entrata', label: 'Promemoria Timbratura Entrata', description: 'All\'operatore se all\'inizio del suo orario non ha timbrato l\'entrata (var: {nome}, {ora})' },
+      // 22/12/2026: acconti ricorrenti dei dipendenti (Acconti > Acconti ricorrenti).
+      { key: 'pro_acconto_ricorrente',       label: 'Acconto Ricorrente (busta paga)', description: 'Al dipendente quando una rata del suo acconto ricorrente viene scalata dallo stipendio (var: {nome}, {importo}, {rata}, {totale_rate}, {causale}, {restano})' },
+      { key: 'pro_acconto_ricorrente_carta', label: 'Acconto Ricorrente (carta)',       description: 'Al dipendente quando una rata del suo acconto ricorrente viene addebitata sulla carta (var: {nome}, {importo}, {rata}, {totale_rate}, {causale}, {restano})' },
       { key: 'pro_promemoria_timbratura_uscita',  label: 'Promemoria Timbratura Uscita',  description: 'All\'operatore se alla fine del suo orario non ha timbrato l\'uscita (var: {nome}, {ora})' },
       { key: 'pro_uscita_cliente',           label: 'Conferma Transfer Cliente',  description: 'Conferma al cliente della corsa straordinaria / transfer, con nome autista (var: {nome}, {autista}, {veicolo}, {data_ritiro}, {ora_ritiro}, {luogo_ritiro}, {luogo_riconsegna})' },
     ],

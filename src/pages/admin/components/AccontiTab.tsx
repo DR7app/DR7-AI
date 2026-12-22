@@ -22,6 +22,7 @@ import { useAdminRole } from '../../../hooks/useAdminRole'
 import EuropeanDateInput from '../../../components/EuropeanDateInput'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { vedeTuttiGliAcconti } from '../../../utils/accontiBustaPaga'
+import AccontiRicorrentiSection from './AccontiRicorrentiSection'
 
 interface AdminOption {
   id: string
@@ -341,6 +342,14 @@ export default function AccontiTab() {
             <button onClick={registra} disabled={saving} className="px-4 py-2 rounded-lg text-sm font-semibold bg-dr7-gold text-white hover:opacity-90 disabled:opacity-50">{saving ? 'Salvataggio…' : 'Registra acconto'}</button>
           </div>
         </div>
+      )}
+
+      {/* 22/12/2026 (direzione): acconti ricorrenti (rate fisse dal dipendente). */}
+      {canSeeAll && (
+        <AccontiRicorrentiSection
+          operatori={operatori.map(o => ({ id: o.id, nome: nomeOperatore(o) }))}
+          creatoDa={me.id || null}
+        />
       )}
 
       {/* Riepilogo */}
