@@ -14,7 +14,7 @@ export type Effetto =
   | 'neve' | 'luci' | 'fuochi' | 'coriandoli' | 'stelle_scia' | 'befana'
   | 'cuori' | 'petali' | 'maschere' | 'mimosa' | 'uova' | 'bolle' | 'onde'
   | 'palme' | 'zucche' | 'pipistrelli' | 'scintille' | 'lampo' | 'ghirlanda_oro'
-  | 'polvere_oro' | 'bagliori' | 'bokeh' | 'nastro'
+  | 'polvere_oro' | 'bagliori' | 'bokeh' | 'nastro' | 'angoli_natale'
 
 export interface DefTema {
   id: string
@@ -60,7 +60,7 @@ export const TEMI: DefTema[] = [
   // 23/12/2026 (direzione: "lo spirito lusso"): niente rosso e verde da
   // bancarella. Avorio e oro come il sito: neve fine, polvere d'oro, bagliori,
   // un filo d'oro con luci calde appena accennate.
-  { id: 'natale', nome: 'Natale', descrizione: "Neve fine e nastro d'oro con fiocco", effetti: ['neve', 'polvere_oro', 'bagliori', 'nastro'], colori: ['#f6f3ed', '#d4af37', '#f1d27a'] },
+  { id: 'natale', nome: 'Natale', descrizione: 'Ghirlanda di abete con fiocco di velluto rosso negli angoli, neve fine', effetti: ['neve', 'polvere_oro', 'bagliori', 'angoli_natale'], colori: ['#f6f3ed', '#d4af37', '#f1d27a'] },
   { id: 'capodanno', nome: 'Capodanno', descrizione: "Fuochi d'artificio dorati e polvere d'oro", effetti: ['fuochi', 'polvere_oro', 'bagliori'], colori: ORO },
   { id: 'epifania', nome: 'Epifania', descrizione: 'Befana sulla scopa, stelle e scie luminose', effetti: ['stelle_scia', 'befana'], colori: ['#fff1c1', '#d4af37', '#ffffff'] },
   { id: 'san_valentino', nome: 'San Valentino', descrizione: 'Cuori e petali di rosa', effetti: ['cuori', 'petali'], colori: ['#c2185b', '#e57373', '#f8bbd0', '#d4af37'] },
@@ -82,7 +82,7 @@ export const ETICHETTA_EFFETTO: Record<Effetto, string> = {
   maschere: 'Maschere', mimosa: 'Mimosa', uova: 'Uova', bolle: 'Bolle/riflessi', onde: 'Onde in basso',
   palme: 'Palme ai lati', zucche: 'Zucche', pipistrelli: 'Pipistrelli', scintille: 'Scintille',
   lampo: 'Lampo di luce', ghirlanda_oro: 'Filo dorato in alto',
-  polvere_oro: "Polvere d'oro", bagliori: 'Bagliori', bokeh: 'Luci sfocate', nastro: "Nastro d'oro con fiocco",
+  polvere_oro: "Polvere d'oro", bagliori: 'Bagliori', bokeh: 'Luci sfocate', nastro: "Nastro con fiocco", angoli_natale: 'Ghirlande vere negli angoli (foto)',
 }
 
 export function normalizzaConfig(v: unknown): ConfigTemaFestivo {
@@ -386,70 +386,126 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
     ctx.restore()
   }
 
-  // Nastro di raso d'oro lungo il bordo alto, con un fiocco (23/12/2026,
-  // direzione: "un nastro e un fiocco in alto"). Il fiocco sta tra il menu e il
-  // logo (che e' al centro), cosi' non copre niente; un riflesso scorre piano.
-  function raso(x0: number, y0: number, x1: number, y1: number) {
+  // Nastro di raso ROSSO con bordini d'oro lungo il bordo alto e un fiocco
+  // realistico (23/12/2026, direzione: "un nastro e un fiocco in alto", poi
+  // "rosso il fiocco e piu' realistico"). Il fiocco e' disegnato in un riquadro
+  // 200x160 e scalato; sta tra il menu e il logo, cosi' non copre niente.
+  const ROSSO = { buio: '#3d0308', fondo: '#7a0a12', medio: '#b3121f', luce: '#e0364a' }
+  function lin(x0: number, y0: number, x1: number, y1: number, stop: [number, string][]) {
     const g = ctx.createLinearGradient(x0, y0, x1, y1)
-    g.addColorStop(0, '#8a6a1f'); g.addColorStop(0.35, '#f1d27a'); g.addColorStop(0.55, '#d4af37'); g.addColorStop(1, '#7a5c18')
+    for (const [o, c] of stop) g.addColorStop(o, c)
     return g
   }
+  function rad(x: number, y: number, r: number, stop: [number, string][]) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+    for (const [o, c] of stop) g.addColorStop(o, c)
+    return g
+  }
+  const P = {
+    ansaSx: new Path2D('M100,56 C84,22 30,0 12,26 C0,46 18,78 60,76 C78,75 92,70 100,66 Z'),
+    dentroSx: new Path2D('M100,60 C86,42 52,30 34,40 C44,50 70,60 100,66 Z'),
+    ansaDx: new Path2D('M100,56 C116,22 170,0 188,26 C200,46 182,78 140,76 C122,75 108,70 100,66 Z'),
+    dentroDx: new Path2D('M100,60 C114,42 148,30 166,40 C156,50 130,60 100,66 Z'),
+    codaSx: new Path2D('M94,68 C84,96 66,124 46,152 L60,144 L64,160 C84,130 100,100 106,70 Z'),
+    codaDx: new Path2D('M106,68 C118,96 136,122 158,148 L144,142 L142,158 C120,130 102,100 94,70 Z'),
+    nodo: new Path2D('M88,48 C94,43 106,43 112,48 C117,57 117,69 112,76 C106,81 94,81 88,76 C83,69 83,57 88,48 Z'),
+    lucidoSx: new Path2D('M92,54 C76,30 40,16 22,30'),
+    lucidoDx: new Path2D('M108,54 C124,30 160,16 178,30'),
+  }
   function nastro(tLoc: number) {
-    const h = W < 700 ? 6 : 9
+    const h = W < 700 ? 8 : 11
+    const sc = W < 700 ? 0.36 : 0.6
     const bx = W < 700 ? W * 0.29 : W * 0.3
-    const s2 = W < 700 ? 15 : 24 // misura del fiocco
     ctx.save()
-    // la fascia
-    ctx.fillStyle = raso(0, 0, 0, h)
-    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1
+    // la fascia di raso, con bordini d'oro sopra e sotto
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2
+    ctx.fillStyle = lin(0, 0, 0, h, [[0, ROSSO.fondo], [0.35, ROSSO.luce], [0.6, ROSSO.medio], [1, ROSSO.buio]])
     ctx.fillRect(0, 0, W, h)
     ctx.shadowBlur = 0; ctx.shadowOffsetY = 0
     if (animato) {
-      const x = ((tLoc * 0.06) % (W + 400)) - 200
-      const lg = ctx.createLinearGradient(x - 120, 0, x + 120, 0)
-      lg.addColorStop(0, 'rgba(255,250,235,0)'); lg.addColorStop(0.5, 'rgba(255,250,235,0.55)'); lg.addColorStop(1, 'rgba(255,250,235,0)')
-      ctx.fillStyle = lg; ctx.fillRect(0, 0, W, h)
+      const x = ((tLoc * 0.05) % (W + 500)) - 250
+      ctx.fillStyle = lin(x - 160, 0, x + 160, 0, [[0, 'rgba(255,200,200,0)'], [0.5, 'rgba(255,215,215,0.35)'], [1, 'rgba(255,200,200,0)']])
+      ctx.fillRect(0, 0, W, h)
     }
-    ctx.fillStyle = 'rgba(255,245,215,0.35)'; ctx.fillRect(0, 1, W, 0.6)
-    // code del fiocco
-    // il nodo sotto la fascia: le anse restano intere, non tagliate dal bordo
-    const cy = h + s2 * 0.62
-    // fascetta che lega il fiocco al nastro
-    ctx.fillStyle = raso(bx - 3, 0, bx + 3, cy)
-    ctx.fillRect(bx - s2 * 0.16, 0, s2 * 0.32, cy)
-    const coda = (verso: number) => {
-      ctx.fillStyle = raso(bx, cy, bx + verso * s2, cy + s2 * 2.2)
-      ctx.beginPath()
-      ctx.moveTo(bx - 2 * verso, cy)
-      ctx.quadraticCurveTo(bx + verso * s2 * 0.35, cy + s2 * 1.1, bx + verso * s2 * 0.55, cy + s2 * 2.1)
-      ctx.lineTo(bx + verso * s2 * 0.85, cy + s2 * 1.85)
-      ctx.lineTo(bx + verso * s2 * 0.95, cy + s2 * 2.25)
-      ctx.quadraticCurveTo(bx + verso * s2 * 0.75, cy + s2 * 1.0, bx + verso * 3, cy)
-      ctx.closePath(); ctx.fill()
-    }
-    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 2
-    coda(-1); coda(1)
-    // anse del fiocco
-    const ansa = (verso: number) => {
-      ctx.fillStyle = raso(bx, cy - s2, bx + verso * s2 * 1.4, cy + s2 * 0.6)
-      ctx.beginPath()
-      ctx.moveTo(bx, cy)
-      ctx.bezierCurveTo(bx + verso * s2 * 0.5, cy - s2 * 1.05, bx + verso * s2 * 1.55, cy - s2 * 0.85, bx + verso * s2 * 1.3, cy + s2 * 0.05)
-      ctx.bezierCurveTo(bx + verso * s2 * 1.15, cy + s2 * 0.55, bx + verso * s2 * 0.45, cy + s2 * 0.45, bx, cy)
-      ctx.fill()
-      // piega interna
-      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0
-      ctx.strokeStyle = 'rgba(90,65,15,0.55)'; ctx.lineWidth = 0.8
-      ctx.beginPath(); ctx.moveTo(bx + verso * 2, cy); ctx.quadraticCurveTo(bx + verso * s2 * 0.75, cy - s2 * 0.35, bx + verso * s2 * 1.15, cy - s2 * 0.1); ctx.stroke()
-      ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 2
-    }
-    ansa(-1); ansa(1)
-    // nodo
-    ctx.fillStyle = raso(bx - s2 * 0.3, cy - s2 * 0.3, bx + s2 * 0.3, cy + s2 * 0.3)
-    ctx.beginPath(); ctx.ellipse(bx, cy, s2 * 0.32, s2 * 0.38, 0, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = lin(0, 0, W, 0, [[0, '#8a6a1f'], [0.5, '#f1d27a'], [1, '#8a6a1f']])
+    ctx.fillRect(0, h - 1.2, W, 1.2)
+    ctx.fillRect(0, 0, W, 0.9)
+
+    // il fiocco
+    ctx.translate(bx - 100 * sc, -12 * sc)
+    ctx.scale(sc, sc)
+    ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6
+    // code (dietro)
+    ctx.fillStyle = lin(60, 70, 110, 160, [[0, ROSSO.medio], [0.4, ROSSO.luce], [0.7, ROSSO.fondo], [1, ROSSO.buio]])
+    ctx.fill(P.codaSx)
+    ctx.fillStyle = lin(140, 70, 100, 160, [[0, ROSSO.fondo], [0.45, ROSSO.medio], [0.75, ROSSO.luce], [1, ROSSO.fondo]])
+    ctx.fill(P.codaDx)
+    // anse
+    ctx.fillStyle = rad(48, 34, 70, [[0, ROSSO.luce], [0.45, ROSSO.medio], [0.85, ROSSO.fondo], [1, ROSSO.buio]])
+    ctx.fill(P.ansaSx)
+    ctx.fillStyle = rad(152, 34, 70, [[0, ROSSO.luce], [0.45, ROSSO.medio], [0.85, ROSSO.fondo], [1, ROSSO.buio]])
+    ctx.fill(P.ansaDx)
     ctx.shadowBlur = 0; ctx.shadowOffsetY = 0
-    ctx.fillStyle = 'rgba(255,248,225,0.55)'
-    ctx.beginPath(); ctx.ellipse(bx - s2 * 0.08, cy - s2 * 0.12, s2 * 0.1, s2 * 0.06, -0.5, 0, Math.PI * 2); ctx.fill()
+    // interno delle anse, in ombra
+    ctx.fillStyle = lin(40, 40, 100, 64, [[0, 'rgba(40,2,6,0.9)'], [1, 'rgba(90,6,14,0.6)']])
+    ctx.fill(P.dentroSx)
+    ctx.fillStyle = lin(160, 40, 100, 64, [[0, 'rgba(40,2,6,0.9)'], [1, 'rgba(90,6,14,0.6)']])
+    ctx.fill(P.dentroDx)
+    // riflesso del raso sulle anse
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = 'rgba(255,190,195,0.55)'; ctx.lineWidth = 3
+    ctx.filter = 'blur(1.5px)'
+    ctx.stroke(P.lucidoSx); ctx.stroke(P.lucidoDx)
+    ctx.filter = 'none'
+    // bordini d'oro sottili
+    ctx.strokeStyle = 'rgba(212,175,55,0.85)'; ctx.lineWidth = 1.4
+    ctx.stroke(P.ansaSx); ctx.stroke(P.ansaDx); ctx.stroke(P.codaSx); ctx.stroke(P.codaDx)
+    // nodo
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2
+    ctx.fillStyle = lin(84, 46, 116, 78, [[0, ROSSO.luce], [0.45, ROSSO.medio], [1, ROSSO.buio]])
+    ctx.fill(P.nodo)
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0
+    ctx.strokeStyle = 'rgba(212,175,55,0.85)'; ctx.lineWidth = 1.4; ctx.stroke(P.nodo)
+    // pieghe del nodo
+    ctx.strokeStyle = 'rgba(40,2,6,0.55)'; ctx.lineWidth = 1.2
+    ctx.beginPath(); ctx.moveTo(93, 50); ctx.quadraticCurveTo(97, 62, 93, 75); ctx.moveTo(107, 50); ctx.quadraticCurveTo(103, 62, 107, 75); ctx.stroke()
+    ctx.fillStyle = 'rgba(255,200,205,0.45)'
+    ctx.beginPath(); ctx.ellipse(97, 55, 4, 2.2, -0.6, 0, Math.PI * 2); ctx.fill()
+    ctx.restore()
+  }
+
+  // 23/12/2026 (direzione: "piu' realistico", con la story Instagram DR7 come
+  // riferimento): una FOTO di ghirlanda di abete con fiocco di velluto rosso,
+  // scontornata, nei due angoli in alto (a destra specchiata). Sta sotto la
+  // barra del menu, cosi' non copre MENU e ACCOUNT, e sparisce scorrendo la
+  // pagina per non stare sopra ai contenuti.
+  const BASE_IMG = (globalThis as { __DR7_DECORAZIONI_BASE?: string }).__DR7_DECORAZIONI_BASE ?? 'https://dr7.app'
+  let imgAngolo: HTMLImageElement | null = null
+  let sottoMenu = 0, contaMenu = 0
+  function angoli() {
+    if (!imgAngolo) {
+      imgAngolo = new Image()
+      imgAngolo.decoding = 'async'
+      imgAngolo.onload = () => { if (!animato) disegna(0) }
+      imgAngolo.src = `${BASE_IMG}/decorazioni/natale-angolo.webp`
+    }
+    if (!imgAngolo.complete || !imgAngolo.naturalWidth) return
+    const schermoIntero = canvas.style.position === 'fixed'
+    if (schermoIntero && contaMenu++ % 30 === 0) {
+      const hdr = document.querySelector('header')
+      sottoMenu = hdr ? Math.max(0, hdr.getBoundingClientRect().bottom) : 0
+    }
+    const svanisce = schermoIntero ? Math.max(0, 1 - window.scrollY / 260) : 1
+    if (svanisce <= 0) return
+    const w = W < 700 ? Math.min(150, W * 0.38) : Math.min(380, Math.max(240, W * 0.22))
+    const h = w * (imgAngolo.naturalHeight / imgAngolo.naturalWidth)
+    const y = schermoIntero ? sottoMenu - 4 : 0
+    ctx.save()
+    ctx.globalAlpha = svanisce
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4
+    ctx.drawImage(imgAngolo, -6, y, w, h)
+    ctx.translate(W, 0); ctx.scale(-1, 1)
+    ctx.drawImage(imgAngolo, -6, y, w, h)
     ctx.restore()
   }
 
@@ -636,6 +692,7 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
       }
     }
     if (ha('nastro')) nastro(t)
+    if (ha('angoli_natale')) angoli()
     if (ha('luci')) filoInAlto(t, true)
     else if (ha('ghirlanda_oro')) filoInAlto(t, false)
   }
@@ -653,14 +710,27 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
     else if (!raf) { ultimo = 0; raf = requestAnimationFrame(giro) }
   }
 
+  // Senza animazioni le ghirlande negli angoli si ridisegnano solo scorrendo.
+  let rafScroll = 0
+  function alloScroll() {
+    if (rafScroll) return
+    rafScroll = requestAnimationFrame(() => { rafScroll = 0; disegna(0) })
+  }
+  const conAngoli = tema.effetti.includes('angoli_natale')
+
   return {
     avvia() {
       ridimensiona()
       if (animato) { raf = requestAnimationFrame(giro); document.addEventListener('visibilitychange', visibilita) }
-      else disegna(0)
+      else {
+        disegna(0)
+        if (conAngoli) window.addEventListener('scroll', alloScroll, { passive: true })
+      }
     },
     ferma() {
       cancelAnimationFrame(raf); raf = 0
+      cancelAnimationFrame(rafScroll); rafScroll = 0
+      window.removeEventListener('scroll', alloScroll)
       document.removeEventListener('visibilitychange', visibilita)
       ctx.clearRect(0, 0, W, H)
     },
