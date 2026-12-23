@@ -14,6 +14,7 @@ export type Effetto =
   | 'neve' | 'luci' | 'fuochi' | 'coriandoli' | 'stelle_scia' | 'befana'
   | 'cuori' | 'petali' | 'maschere' | 'mimosa' | 'uova' | 'bolle' | 'onde'
   | 'palme' | 'zucche' | 'pipistrelli' | 'scintille' | 'lampo' | 'ghirlanda_oro'
+  | 'polvere_oro' | 'bagliori' | 'bokeh' | 'nastro'
 
 export interface DefTema {
   id: string
@@ -56,8 +57,11 @@ const ORO = ['#d4af37', '#f1d27a', '#b8892b', '#fff1c1']
 
 export const TEMI: DefTema[] = [
   { id: 'standard', nome: 'Standard', descrizione: 'Sito originale, senza decorazioni', effetti: [], colori: [] },
-  { id: 'natale', nome: 'Natale', descrizione: 'Neve animata e luci natalizie', effetti: ['neve', 'luci'], colori: ['#ffffff', '#d4af37', '#c0392b', '#2e7d32'] },
-  { id: 'capodanno', nome: 'Capodanno', descrizione: "Fuochi d'artificio e coriandoli dorati", effetti: ['fuochi', 'coriandoli'], colori: ORO },
+  // 23/12/2026 (direzione: "lo spirito lusso"): niente rosso e verde da
+  // bancarella. Avorio e oro come il sito: neve fine, polvere d'oro, bagliori,
+  // un filo d'oro con luci calde appena accennate.
+  { id: 'natale', nome: 'Natale', descrizione: "Neve fine e nastro d'oro con fiocco", effetti: ['neve', 'polvere_oro', 'bagliori', 'nastro'], colori: ['#f6f3ed', '#d4af37', '#f1d27a'] },
+  { id: 'capodanno', nome: 'Capodanno', descrizione: "Fuochi d'artificio dorati e polvere d'oro", effetti: ['fuochi', 'polvere_oro', 'bagliori'], colori: ORO },
   { id: 'epifania', nome: 'Epifania', descrizione: 'Befana sulla scopa, stelle e scie luminose', effetti: ['stelle_scia', 'befana'], colori: ['#fff1c1', '#d4af37', '#ffffff'] },
   { id: 'san_valentino', nome: 'San Valentino', descrizione: 'Cuori e petali di rosa', effetti: ['cuori', 'petali'], colori: ['#c2185b', '#e57373', '#f8bbd0', '#d4af37'] },
   { id: 'carnevale', nome: 'Carnevale', descrizione: 'Maschere e coriandoli', effetti: ['maschere', 'coriandoli'], colori: ['#d4af37', '#8e24aa', '#00acc1', '#e53935', '#43a047'] },
@@ -78,6 +82,7 @@ export const ETICHETTA_EFFETTO: Record<Effetto, string> = {
   maschere: 'Maschere', mimosa: 'Mimosa', uova: 'Uova', bolle: 'Bolle/riflessi', onde: 'Onde in basso',
   palme: 'Palme ai lati', zucche: 'Zucche', pipistrelli: 'Pipistrelli', scintille: 'Scintille',
   lampo: 'Lampo di luce', ghirlanda_oro: 'Filo dorato in alto',
+  polvere_oro: "Polvere d'oro", bagliori: 'Bagliori', bokeh: 'Luci sfocate', nastro: "Nastro d'oro con fiocco",
 }
 
 export function normalizzaConfig(v: unknown): ConfigTemaFestivo {
@@ -179,7 +184,8 @@ interface Particella {
 }
 
 const PER_EFFETTO: Partial<Record<Effetto, number>> = {
-  neve: 70, coriandoli: 45, stelle_scia: 6, cuori: 18, petali: 24, maschere: 6, mimosa: 22,
+  polvere_oro: 34, bagliori: 5, bokeh: 7,
+  neve: 38, coriandoli: 45, stelle_scia: 6, cuori: 18, petali: 24, maschere: 6, mimosa: 22,
   uova: 8, bolle: 26, zucche: 5, pipistrelli: 5, scintille: 30,
 }
 
@@ -197,7 +203,7 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
   let particelle: Particella[] = []
   let razzi: Particella[] = []
   let prossimoFuoco = 0, prossimaBefana = 3, befanaX = -1, prossimoLampo = 4, lampo = -1
-  const k = 0.35 + intensita * 0.25 // 1 -> 0.6, 3 -> 1.1, 5 -> 1.6
+  const k = 0.25 + intensita * 0.2 // 1 -> 0.45, 3 -> 0.85, 5 -> 1.25 (sobrio: e' un sito di lusso)
 
   function quante(e: Effetto) {
     const base = PER_EFFETTO[e] || 0
@@ -206,14 +212,17 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
   }
 
   function nuova(e: Effetto, ovunque: boolean): Particella {
-    const sale = e === 'bolle' || e === 'scintille'
+    const sale = e === 'bolle' || e === 'scintille' || e === 'bokeh'
     const p: Particella = {
       e, x: Math.random() * W, y: ovunque ? Math.random() * H : (sale ? H + 20 : -20),
       vx: 0, vy: 0, r: 2, a: Math.random() * Math.PI * 2, va: (Math.random() - 0.5) * 0.04,
       colore: col(), vita: 0, maxVita: 0, fase: Math.random() * 10,
     }
     switch (e) {
-      case 'neve': p.r = 1 + Math.random() * 2.6; p.vy = 0.3 + p.r * 0.25; p.colore = '#ffffff'; break
+      case 'neve': p.r = 0.6 + Math.random() * 1.6; p.vy = 0.18 + p.r * 0.14; p.colore = '#f6f3ed'; break
+      case 'polvere_oro': p.r = 0.5 + Math.random() * 0.9; p.vy = 0.12 + Math.random() * 0.22; p.colore = Math.random() < 0.7 ? '#d4af37' : '#f1d27a'; break
+      case 'bagliori': p.r = 3 + Math.random() * 5; p.x = Math.random() * W; p.y = Math.random() * H * 0.85; p.maxVita = 80 + Math.random() * 90; p.vita = ovunque ? Math.random() * p.maxVita : 0; p.colore = Math.random() < 0.6 ? '#f1d27a' : '#fff6e0'; break
+      case 'bokeh': p.r = 18 + Math.random() * 46; p.vy = -(0.04 + Math.random() * 0.08); p.colore = Math.random() < 0.7 ? '#d4af37' : '#f6f3ed'; break
       case 'coriandoli': p.r = 3 + Math.random() * 3; p.vy = 0.8 + Math.random() * 1.2; p.va = (Math.random() - 0.5) * 0.2; break
       case 'cuori': p.r = 6 + Math.random() * 7; p.vy = 0.4 + Math.random() * 0.6; break
       case 'petali': p.r = 5 + Math.random() * 5; p.vy = 0.5 + Math.random() * 0.7; p.va = (Math.random() - 0.5) * 0.06; break
@@ -340,35 +349,107 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
   }
 
   function filoInAlto(tLoc: number, luci: boolean) {
-    const passo = W < 700 ? 46 : 60
+    // Un filo d'oro sottile in alto, a festoni larghi, con luci calde
+    // appena accennate (luci) o piccole stelle d'oro (ghirlanda_oro).
+    const passo = W < 700 ? 90 : 130
     const n = Math.ceil(W / passo) + 1
+    const fondo = W < 700 ? 16 : 22
     ctx.save()
-    ctx.strokeStyle = luci ? 'rgba(30,60,30,0.8)' : 'rgba(212,175,55,0.7)'
-    ctx.lineWidth = 1.5
+    const g = ctx.createLinearGradient(0, 0, W, 0)
+    g.addColorStop(0, 'rgba(212,175,55,0.15)'); g.addColorStop(0.5, 'rgba(241,210,122,0.55)'); g.addColorStop(1, 'rgba(212,175,55,0.15)')
+    ctx.strokeStyle = g; ctx.lineWidth = 0.7
     ctx.beginPath()
     for (let i = 0; i < n; i++) {
       const x0 = i * passo, x1 = x0 + passo
-      ctx.moveTo(x0, 2); ctx.quadraticCurveTo((x0 + x1) / 2, 22, x1, 2)
+      ctx.moveTo(x0, 1); ctx.quadraticCurveTo((x0 + x1) / 2, fondo * 2, x1, 1)
     }
     ctx.stroke()
     for (let i = 0; i < n; i++) {
-      const x = i * passo + passo / 2, y = 14
-      if (luci) {
-        const c = colori[i % colori.length]
-        const acceso = animato ? 0.55 + 0.45 * Math.sin(tLoc * 0.003 + i * 1.7) : 0.9
-        ctx.globalAlpha = Math.max(0.25, acceso)
-        ctx.shadowColor = c; ctx.shadowBlur = 10
-        ctx.fillStyle = c
-        ctx.beginPath(); ctx.ellipse(x, y + 4, 3.5, 5.5, 0, 0, Math.PI * 2); ctx.fill()
-        ctx.shadowBlur = 0; ctx.globalAlpha = 1
-        ctx.fillStyle = '#555'; ctx.fillRect(x - 2, y - 3, 4, 3)
-      } else {
-        ctx.fillStyle = '#d4af37'
-        ctx.globalAlpha = animato ? 0.6 + 0.4 * Math.sin(tLoc * 0.002 + i) : 0.9
-        stella(x, y + 2, 4)
-        ctx.globalAlpha = 1
+      for (const q of [0.25, 0.5, 0.75]) {
+        // punto sulla curva quadratica
+        const x0 = i * passo, x1 = x0 + passo, cx = (x0 + x1) / 2
+        const x = (1 - q) * (1 - q) * x0 + 2 * (1 - q) * q * cx + q * q * x1
+        const y = (1 - q) * (1 - q) * 1 + 2 * (1 - q) * q * fondo * 2 + q * q * 1
+        const k2 = i * 3 + q * 4
+        const acceso = animato ? 0.55 + 0.45 * Math.sin(tLoc * 0.0016 + k2 * 2.1) : 0.85
+        if (luci) {
+          ctx.globalAlpha = acceso
+          ctx.shadowColor = '#ffd98a'; ctx.shadowBlur = 10
+          ctx.fillStyle = '#fff4d6'
+          ctx.beginPath(); ctx.arc(x, y + 2, q === 0.5 ? 1.9 : 1.4, 0, Math.PI * 2); ctx.fill()
+        } else if (q === 0.5) {
+          ctx.globalAlpha = acceso; ctx.fillStyle = '#d4af37'; ctx.shadowColor = '#d4af37'; ctx.shadowBlur = 6
+          stella(x, y + 3, 3)
+        }
       }
     }
+    ctx.restore()
+  }
+
+  // Nastro di raso d'oro lungo il bordo alto, con un fiocco (23/12/2026,
+  // direzione: "un nastro e un fiocco in alto"). Il fiocco sta tra il menu e il
+  // logo (che e' al centro), cosi' non copre niente; un riflesso scorre piano.
+  function raso(x0: number, y0: number, x1: number, y1: number) {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1)
+    g.addColorStop(0, '#8a6a1f'); g.addColorStop(0.35, '#f1d27a'); g.addColorStop(0.55, '#d4af37'); g.addColorStop(1, '#7a5c18')
+    return g
+  }
+  function nastro(tLoc: number) {
+    const h = W < 700 ? 6 : 9
+    const bx = W < 700 ? W * 0.29 : W * 0.3
+    const s2 = W < 700 ? 15 : 24 // misura del fiocco
+    ctx.save()
+    // la fascia
+    ctx.fillStyle = raso(0, 0, 0, h)
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1
+    ctx.fillRect(0, 0, W, h)
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0
+    if (animato) {
+      const x = ((tLoc * 0.06) % (W + 400)) - 200
+      const lg = ctx.createLinearGradient(x - 120, 0, x + 120, 0)
+      lg.addColorStop(0, 'rgba(255,250,235,0)'); lg.addColorStop(0.5, 'rgba(255,250,235,0.55)'); lg.addColorStop(1, 'rgba(255,250,235,0)')
+      ctx.fillStyle = lg; ctx.fillRect(0, 0, W, h)
+    }
+    ctx.fillStyle = 'rgba(255,245,215,0.35)'; ctx.fillRect(0, 1, W, 0.6)
+    // code del fiocco
+    // il nodo sotto la fascia: le anse restano intere, non tagliate dal bordo
+    const cy = h + s2 * 0.62
+    // fascetta che lega il fiocco al nastro
+    ctx.fillStyle = raso(bx - 3, 0, bx + 3, cy)
+    ctx.fillRect(bx - s2 * 0.16, 0, s2 * 0.32, cy)
+    const coda = (verso: number) => {
+      ctx.fillStyle = raso(bx, cy, bx + verso * s2, cy + s2 * 2.2)
+      ctx.beginPath()
+      ctx.moveTo(bx - 2 * verso, cy)
+      ctx.quadraticCurveTo(bx + verso * s2 * 0.35, cy + s2 * 1.1, bx + verso * s2 * 0.55, cy + s2 * 2.1)
+      ctx.lineTo(bx + verso * s2 * 0.85, cy + s2 * 1.85)
+      ctx.lineTo(bx + verso * s2 * 0.95, cy + s2 * 2.25)
+      ctx.quadraticCurveTo(bx + verso * s2 * 0.75, cy + s2 * 1.0, bx + verso * 3, cy)
+      ctx.closePath(); ctx.fill()
+    }
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 2
+    coda(-1); coda(1)
+    // anse del fiocco
+    const ansa = (verso: number) => {
+      ctx.fillStyle = raso(bx, cy - s2, bx + verso * s2 * 1.4, cy + s2 * 0.6)
+      ctx.beginPath()
+      ctx.moveTo(bx, cy)
+      ctx.bezierCurveTo(bx + verso * s2 * 0.5, cy - s2 * 1.05, bx + verso * s2 * 1.55, cy - s2 * 0.85, bx + verso * s2 * 1.3, cy + s2 * 0.05)
+      ctx.bezierCurveTo(bx + verso * s2 * 1.15, cy + s2 * 0.55, bx + verso * s2 * 0.45, cy + s2 * 0.45, bx, cy)
+      ctx.fill()
+      // piega interna
+      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0
+      ctx.strokeStyle = 'rgba(90,65,15,0.55)'; ctx.lineWidth = 0.8
+      ctx.beginPath(); ctx.moveTo(bx + verso * 2, cy); ctx.quadraticCurveTo(bx + verso * s2 * 0.75, cy - s2 * 0.35, bx + verso * s2 * 1.15, cy - s2 * 0.1); ctx.stroke()
+      ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 2
+    }
+    ansa(-1); ansa(1)
+    // nodo
+    ctx.fillStyle = raso(bx - s2 * 0.3, cy - s2 * 0.3, bx + s2 * 0.3, cy + s2 * 0.3)
+    ctx.beginPath(); ctx.ellipse(bx, cy, s2 * 0.32, s2 * 0.38, 0, 0, Math.PI * 2); ctx.fill()
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0
+    ctx.fillStyle = 'rgba(255,248,225,0.55)'
+    ctx.beginPath(); ctx.ellipse(bx - s2 * 0.08, cy - s2 * 0.12, s2 * 0.1, s2 * 0.06, -0.5, 0, Math.PI * 2); ctx.fill()
     ctx.restore()
   }
 
@@ -390,10 +471,10 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
 
   function fuoco() {
     const x = W * (0.15 + Math.random() * 0.7), y = H * (0.12 + Math.random() * 0.3)
-    const c = col(), n = Math.round(36 * Math.min(1.2, k))
+    const c = col(), n = Math.round(28 * Math.min(1.2, k))
     for (let i = 0; i < n; i++) {
       const an = (i / n) * Math.PI * 2, v = 1.2 + Math.random() * 1.8
-      razzi.push({ e: 'fuochi', x, y, vx: Math.cos(an) * v, vy: Math.sin(an) * v, r: 1.6, a: 0, va: 0, colore: c, vita: 0, maxVita: 60 + Math.random() * 30, fase: 0 })
+      razzi.push({ e: 'fuochi', x, y, vx: Math.cos(an) * v, vy: Math.sin(an) * v, r: 1.1, a: 0, va: 0, colore: c, vita: 0, maxVita: 60 + Math.random() * 30, fase: 0 })
     }
   }
 
@@ -402,7 +483,31 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
     ctx.fillStyle = p.colore
     switch (p.e) {
       case 'neve':
-        ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); break
+        ctx.globalAlpha = 0.25 + p.r * 0.22; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); break
+      case 'polvere_oro': {
+        ctx.globalAlpha = 0.45 + 0.4 * Math.sin(p.fase + t * 0.004)
+        ctx.shadowColor = p.colore; ctx.shadowBlur = 4
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); break
+      }
+      case 'bagliori': {
+        // Bagliore a quattro punte, sottile: compare e si spegne.
+        const v = p.maxVita ? Math.sin((p.vita / p.maxVita) * Math.PI) : 0.8
+        const L = p.r * (0.6 + 0.4 * v)
+        ctx.globalAlpha = 0.75 * v; ctx.strokeStyle = p.colore; ctx.lineCap = 'round'
+        ctx.shadowColor = p.colore; ctx.shadowBlur = 8
+        ctx.lineWidth = 0.8
+        ctx.beginPath(); ctx.moveTo(p.x - L, p.y); ctx.lineTo(p.x + L, p.y); ctx.moveTo(p.x, p.y - L * 1.4); ctx.lineTo(p.x, p.y + L * 1.4); ctx.stroke()
+        ctx.lineWidth = 0.5
+        ctx.beginPath(); ctx.moveTo(p.x - L * 0.45, p.y - L * 0.45); ctx.lineTo(p.x + L * 0.45, p.y + L * 0.45); ctx.moveTo(p.x + L * 0.45, p.y - L * 0.45); ctx.lineTo(p.x - L * 0.45, p.y + L * 0.45); ctx.stroke()
+        ctx.beginPath(); ctx.arc(p.x, p.y, 0.9, 0, Math.PI * 2); ctx.fillStyle = '#fffaf0'; ctx.fill()
+        break
+      }
+      case 'bokeh': {
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r)
+        g.addColorStop(0, p.colore); g.addColorStop(1, 'rgba(0,0,0,0)')
+        ctx.globalAlpha = 0.07; ctx.fillStyle = g
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); break
+      }
       case 'coriandoli':
         ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.scale(1, Math.abs(Math.cos(p.a * 2)) + 0.2)
         ctx.fillRect(-p.r / 2, -p.r, p.r, p.r * 2); break
@@ -463,12 +568,14 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
       case 'stelle_scia':
         p.x += p.vx * f; p.y += p.vy * f
         if (p.vita > p.maxVita || p.x > W + 30 || p.y > H + 30) Object.assign(p, nuova(p.e, false)); return
+      case 'bagliori':
+        if (p.vita > p.maxVita) Object.assign(p, nuova(p.e, false)); return
       case 'scintille':
         p.y += p.vy * f; p.x += Math.sin(p.fase + t * 0.002) * 0.2 * f
         if (p.vita > p.maxVita || p.y < -10) { Object.assign(p, nuova(p.e, false)); p.y = Math.random() * H } return
     }
     p.y += p.vy * f
-    p.x += Math.sin(p.fase + t * 0.0015) * 0.4 * f
+    p.x += Math.sin(p.fase + t * 0.0015) * (p.e === 'neve' || p.e === 'polvere_oro' ? 0.25 : p.e === 'bokeh' ? 0.08 : 0.4) * f
     p.a += p.va * f
     if (p.vy > 0 && p.y > H + 30) Object.assign(p, nuova(p.e, false))
     if (p.vy < 0 && p.y < -30) Object.assign(p, nuova(p.e, false))
@@ -528,6 +635,7 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
         }
       }
     }
+    if (ha('nastro')) nastro(t)
     if (ha('luci')) filoInAlto(t, true)
     else if (ha('ghirlanda_oro')) filoInAlto(t, false)
   }
