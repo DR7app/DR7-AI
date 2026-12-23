@@ -14,7 +14,7 @@ export type Effetto =
   | 'neve' | 'luci' | 'fuochi' | 'coriandoli' | 'stelle_scia' | 'befana'
   | 'cuori' | 'petali' | 'maschere' | 'mimosa' | 'uova' | 'bolle' | 'onde'
   | 'palme' | 'zucche' | 'pipistrelli' | 'scintille' | 'lampo' | 'ghirlanda_oro'
-  | 'polvere_oro' | 'bagliori' | 'bokeh' | 'nastro' | 'angoli_natale'
+  | 'polvere_oro' | 'bagliori' | 'bokeh' | 'nastro' | 'angoli_natale' | 'luci_menu'
 
 export interface DefTema {
   id: string
@@ -60,7 +60,7 @@ export const TEMI: DefTema[] = [
   // 23/12/2026 (direzione: "lo spirito lusso"): niente rosso e verde da
   // bancarella. Avorio e oro come il sito: neve fine, polvere d'oro, bagliori,
   // un filo d'oro con luci calde appena accennate.
-  { id: 'natale', nome: 'Natale', descrizione: 'Ghirlanda di abete con fiocco di velluto rosso negli angoli, neve fine', effetti: ['neve', 'polvere_oro', 'bagliori', 'angoli_natale'], colori: ['#f6f3ed', '#d4af37', '#f1d27a'] },
+  { id: 'natale', nome: 'Natale', descrizione: 'Filo di luci calde sotto il menu, neve fine e polvere d\'oro', effetti: ['neve', 'polvere_oro', 'luci_menu'], colori: ['#f6f3ed', '#d4af37', '#f1d27a'] },
   { id: 'capodanno', nome: 'Capodanno', descrizione: "Fuochi d'artificio dorati e polvere d'oro", effetti: ['fuochi', 'polvere_oro', 'bagliori'], colori: ORO },
   { id: 'epifania', nome: 'Epifania', descrizione: 'Befana sulla scopa, stelle e scie luminose', effetti: ['stelle_scia', 'befana'], colori: ['#fff1c1', '#d4af37', '#ffffff'] },
   { id: 'san_valentino', nome: 'San Valentino', descrizione: 'Cuori e petali di rosa', effetti: ['cuori', 'petali'], colori: ['#c2185b', '#e57373', '#f8bbd0', '#d4af37'] },
@@ -82,7 +82,7 @@ export const ETICHETTA_EFFETTO: Record<Effetto, string> = {
   maschere: 'Maschere', mimosa: 'Mimosa', uova: 'Uova', bolle: 'Bolle/riflessi', onde: 'Onde in basso',
   palme: 'Palme ai lati', zucche: 'Zucche', pipistrelli: 'Pipistrelli', scintille: 'Scintille',
   lampo: 'Lampo di luce', ghirlanda_oro: 'Filo dorato in alto',
-  polvere_oro: "Polvere d'oro", bagliori: 'Bagliori', bokeh: 'Luci sfocate', nastro: "Nastro con fiocco", angoli_natale: 'Ghirlande vere negli angoli (foto)',
+  polvere_oro: "Polvere d'oro", bagliori: 'Bagliori', bokeh: 'Luci sfocate', nastro: "Nastro con fiocco", angoli_natale: 'Ghirlande vere negli angoli (foto)', luci_menu: 'Filo di luci sotto il menu',
 }
 
 export function normalizzaConfig(v: unknown): ConfigTemaFestivo {
@@ -184,8 +184,8 @@ interface Particella {
 }
 
 const PER_EFFETTO: Partial<Record<Effetto, number>> = {
-  polvere_oro: 34, bagliori: 5, bokeh: 7,
-  neve: 38, coriandoli: 45, stelle_scia: 6, cuori: 18, petali: 24, maschere: 6, mimosa: 22,
+  polvere_oro: 22, bagliori: 5, bokeh: 7,
+  neve: 30, coriandoli: 45, stelle_scia: 6, cuori: 18, petali: 24, maschere: 6, mimosa: 22,
   uova: 8, bolle: 26, zucche: 5, pipistrelli: 5, scintille: 30,
 }
 
@@ -509,6 +509,45 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
     ctx.restore()
   }
 
+  // 23/12/2026 (direzione: "non professionale, non integrata, ispirati ai grandi
+  // siti"): niente adesivi negli angoli. Il filetto che c'e' gia' sotto la barra
+  // del menu diventa un filo di micro-luci calde che respirano piano: fa parte
+  // del sito, resta su ogni pagina (la barra e' fissa) e non copre niente.
+  function luciMenu(tLoc: number) {
+    const schermoIntero = canvas.style.position === 'fixed'
+    if (schermoIntero && contaMenu++ % 6 === 0) {
+      // offsetHeight e non getBoundingClientRect: la barra entra con
+      // un'animazione dall'alto e le luci devono stare sul suo filetto finale.
+      const hdr = document.querySelector('header')
+      sottoMenu = hdr ? hdr.offsetHeight : 0
+    }
+    const y = schermoIntero ? sottoMenu - 0.5 : Math.min(64, H * 0.18)
+    if (y <= 0) return
+    ctx.save()
+    // filetto d'oro sottile, piu' intenso al centro
+    const g = ctx.createLinearGradient(0, 0, W, 0)
+    g.addColorStop(0, 'rgba(212,175,55,0.05)'); g.addColorStop(0.5, 'rgba(241,210,122,0.55)'); g.addColorStop(1, 'rgba(212,175,55,0.05)')
+    ctx.fillStyle = g; ctx.fillRect(0, y - 0.5, W, 1)
+    const passo = W < 700 ? 22 : 30
+    const n = Math.floor(W / passo)
+    const x0 = (W - (n - 1) * passo) / 2
+    for (let i = 0; i < n; i++) {
+      const x = x0 + i * passo
+      const bordo = Math.min(1, Math.min(x, W - x) / (W * 0.18)) // si spegne verso i lati
+      const respiro = animato ? 0.55 + 0.45 * Math.sin(tLoc * 0.0012 + i * 1.7 + Math.sin(i * 3.1) * 2) : 0.8
+      const a = bordo * respiro
+      if (a < 0.03) continue
+      const r = W < 700 ? 1.1 : 1.35
+      const alone = ctx.createRadialGradient(x, y, 0, x, y, r * 7)
+      alone.addColorStop(0, `rgba(255,214,140,${0.55 * a})`); alone.addColorStop(1, 'rgba(255,214,140,0)')
+      ctx.fillStyle = alone
+      ctx.beginPath(); ctx.arc(x, y, r * 7, 0, Math.PI * 2); ctx.fill()
+      ctx.fillStyle = `rgba(255,246,226,${0.95 * a})`
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill()
+    }
+    ctx.restore()
+  }
+
   function onde(tLoc: number) {
     ctx.save()
     for (let j = 0; j < 3; j++) {
@@ -693,6 +732,7 @@ export function creaDecoratore(canvas: HTMLCanvasElement, tema: DefTema, intensi
     }
     if (ha('nastro')) nastro(t)
     if (ha('angoli_natale')) angoli()
+    if (ha('luci_menu')) luciMenu(t)
     if (ha('luci')) filoInAlto(t, true)
     else if (ha('ghirlanda_oro')) filoInAlto(t, false)
   }
