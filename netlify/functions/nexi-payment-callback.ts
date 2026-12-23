@@ -6,6 +6,8 @@ import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { detectCardType, logCardAttempt, voidNexiTransaction, cancelBooking, notifyPrepaidBlocked } from './prepaid-card-guard';
 import { renderTemplate } from './utils/messageTemplates';
+import { nellaLinguaDelTelefono } from './utils/i18n';
+import { creaLinkVerificaCarta } from './utils/verificaCartaLink';
 import { getClubCashbackPct } from './utils/dr7ClubCashback';
 import { fetchNexiCardInfo } from './utils/nexiCardInfo';
 import { lookupBin as lookupBinShared } from './utils/binLookup';
@@ -620,6 +622,52 @@ const gestisci = async (event: HandlerEvent, _context: HandlerContext, inCorso: 
                     console.log(`[nexi-payment-callback] Carta verificata per cliente ${custVer}: ${contractId}`);
                 } catch (e) {
                     console.error('[nexi-payment-callback] Verifica carta cliente non salvata:', e);
+                }
+            }
+            // 23/12/2026 (direzione, vocale 22:15): come il pagamento. Carta
+            // rifiutata o codice sbagliato -> arriva da solo il link nuovo (stesso
+            // messaggio), per 1 ora dal primo link; carta verificata -> messaggio
+            // di conferma (pro_verifica_carta_ok). Una sola volta per transazione,
+            // anche se Nexi richiama il callback.
+            if (custVer && !transaction.metadata?.esito_avvisato_at) {
+                try {
+                    await supabase.from('nexi_transactions')
+                        .update({ metadata: { ...(transaction.metadata || {}), esito_avvisato_at: new Date().toISOString() } })
+                        .eq('order_id', transaction.order_id);
+                    const { data: custTel } = await supabase.from('customers_extended').select('nome, cognome, ragione_sociale, telefono').eq('id', custVer).maybeSingle();
+                    const tel = String(custTel?.telefono || '').trim();
+                    const nomeV = [custTel?.nome, custTel?.cognome].filter(Boolean).join(' ').trim() || custTel?.ragione_sociale || 'Cliente';
+                    const manda = async (testo: string, etichetta: string) => {
+                        if (!tel) return;
+                        const msg = await nellaLinguaDelTelefono(tel, testo);
+                        await fetch(`${process.env.URL || 'https://platform.dr7ai.com'}/.netlify/functions/send-whatsapp-notification`, {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ customPhone: tel, customMessage: msg }),
+                        });
+                        await supabase.from('sent_messages_log').insert({ customer_name: nomeV, customer_phone: tel, message_text: msg, template_label: etichetta, status: 'sent' });
+                    };
+                    if (isSuccess) {
+                        const ok = await renderTemplate('pro_verifica_carta_ok', { nome: nomeV, nome_cliente: nomeV });
+                        if (ok) await manda(ok, 'Verifica carta riuscita');
+                        else console.warn('[nexi-payment-callback] Template pro_verifica_carta_ok mancante/spento: nessuna conferma');
+                    } else {
+                        const inizio = String(transaction.metadata?.catena_inizio || transaction.created_at || new Date().toISOString());
+                        const tentativo = Number(transaction.metadata?.auto_retry_count || 0) + 1;
+                        const trascorsi = Date.now() - new Date(inizio).getTime();
+                        if (trascorsi < 60 * 60 * 1000 && tentativo <= 10) {
+                            const nuovo = await creaLinkVerificaCarta(supabase, custVer, 1, { catena_inizio: inizio, auto_retry_count: tentativo });
+                            if (nuovo.ok && nuovo.link) {
+                                const testo = await renderTemplate('pro_verifica_carta', { nome: nomeV, nome_cliente: nomeV, link: nuovo.link, ore: '1' });
+                                if (testo) await manda(testo, `Verifica carta: link nuovo dopo rifiuto (tentativo #${tentativo})`);
+                            } else {
+                                console.warn('[nexi-payment-callback] Verifica carta: link nuovo non creato:', nuovo.errore);
+                            }
+                        } else {
+                            console.log(`[nexi-payment-callback] Verifica carta cliente ${custVer}: finestra di 1 ora finita, nessun link nuovo`);
+                        }
+                    }
+                } catch (e) {
+                    console.error('[nexi-payment-callback] Avviso verifica carta non inviato:', e);
                 }
             }
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'carta_verificata' : 'carta_non_verificata' }) };
