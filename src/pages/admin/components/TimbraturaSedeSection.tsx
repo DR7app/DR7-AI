@@ -137,6 +137,34 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
     }
   }
 
+  // 23/12/2026 (direzione, vocali 22/12 22:51 e 23:24): "inserire direttamente
+  // la rete che voglio io", anche da un altro posto. Un sito non vede i nomi dei
+  // WiFi, ma la rete si riconosce dal suo indirizzo internet: si scrive qui
+  // (es. letto dalla pagina del modem, o dalla riga di una timbratura rifiutata).
+  async function aggiungiReteAMano() {
+    const ip = window.prompt("Indirizzo internet (IP pubblico) della rete da autorizzare.\nEs. 151.12.34.56 oppure 2a01:e11:1234:5678::1\n\nLo trovi nella pagina del modem di quel posto, oppure nella riga di una timbratura rifiutata fatta da li'.")
+    if (ip === null) return
+    const v = ip.trim().replace(/\/\d+$/, '')
+    let rete = ''
+    const v4 = v.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+    if (v4 && v4.slice(1).every(n => Number(n) <= 255)) rete = `${v4.slice(1).map(Number).join('.')}/32`
+    else if (/^[0-9a-f:]+$/i.test(v) && v.includes(':') && v.split(':').length <= 8) {
+      // IPv6: si autorizza il blocco /64 (come fa il riconoscimento automatico).
+      const [testa, coda = ''] = v.split('::')
+      const a = testa ? testa.split(':') : []
+      const b = coda ? coda.split(':') : []
+      const pezzi = v.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a
+      if (pezzi.length === 8 && pezzi.every(x => /^[0-9a-f]{1,4}$/i.test(x))) {
+        rete = `${pezzi.slice(0, 4).map(x => parseInt(x, 16).toString(16)).join(':')}::/64`
+      }
+    }
+    if (!rete) { toast.error('Indirizzo non valido: scrivi un IP come 151.12.34.56'); return }
+    if (reti.some(r => r.rete === rete)) { toast('Questa rete è già autorizzata'); return }
+    const nome = window.prompt('Nome di questa rete (es. DR7 sede 2)', '')
+    if (nome === null) return
+    await salvaReti([...reti, { rete, nome: nome.trim() || 'Rete aggiunta a mano', aggiunta_il: new Date().toISOString() }], 'Rete aggiunta e salvata')
+  }
+
   async function usaMiaPosizione() {
     setLavoro('posizione')
     try {
@@ -271,9 +299,14 @@ export default function TimbraturaSedeSection({ readOnly = false }: { readOnly?:
           ))}
         </div>
         {!readOnly && (
-          <button onClick={autorizzaRete} disabled={lavoro !== null} className={btnSec}>
-            {lavoro === 'rete' ? 'Lettura rete...' : 'Autorizza questa rete'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={autorizzaRete} disabled={lavoro !== null} className={btnSec}>
+              {lavoro === 'rete' ? 'Lettura rete...' : 'Autorizza questa rete'}
+            </button>
+            <button onClick={() => void aggiungiReteAMano()} disabled={lavoro !== null} className={btnSec}>
+              Aggiungi rete a mano (da un altro posto)
+            </button>
+          </div>
         )}
       </div>
 
