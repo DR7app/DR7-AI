@@ -33,6 +33,7 @@ import TerritorioSection from './TerritorioSection'
 import CompleannoSection from './CompleannoSection'
 import TimbraturaSedeSection from './TimbraturaSedeSection'
 import NotificheSitoSection from './NotificheSitoSection'
+import TemaSitoSection from './TemaSitoSection'
 import FusoOrarioSection from './FusoOrarioSection'
 import NumeroNoCauzioneSection from './NumeroNoCauzioneSection'
 import NumeriScadenzeVeicoliSection from './NumeriScadenzeVeicoliSection'
@@ -86,7 +87,7 @@ type VehicleRevenueTarget = {
 }
 
 type VistaAllarmi = 'aperti' | 'config'
-type SectionId = 'categorie-fascia' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'p8' | 'p9' | 'p10' | 'p11' | 'p12' | 'catalogo' | 'status-clienti' | 'autisti' | 'allarmi' | 'contratto-modifica' | 'calendario-giornaliero' | 'gestione-multe' | 'gestione-mail-pec' | 'meteo' | 'sito' | 'gestione-otp' | 'fidelity-lavaggio' | 'emtn' | 'cargos' | 'pagamento-rate' | 'territorio' | 'compleanno' | 'timbratura-sede' | 'fuso-orario' | 'notifiche-sito'
+type SectionId = 'categorie-fascia' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'p8' | 'p9' | 'p10' | 'p11' | 'p12' | 'catalogo' | 'status-clienti' | 'autisti' | 'allarmi' | 'contratto-modifica' | 'calendario-giornaliero' | 'gestione-multe' | 'gestione-mail-pec' | 'meteo' | 'sito' | 'gestione-otp' | 'fidelity-lavaggio' | 'emtn' | 'cargos' | 'pagamento-rate' | 'territorio' | 'compleanno' | 'timbratura-sede' | 'fuso-orario' | 'notifiche-sito' | 'tema-sito'
 
 // Days of the week for opening-hours configs (lavaggio, future noleggio).
 type DayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
@@ -152,6 +153,7 @@ export const SECTIONS: { id: SectionId; title: string }[] = [
   { id: 'autisti', title: 'Autisti' },
   { id: 'sito', title: 'Sito' },
   { id: 'notifiche-sito', title: 'Notifiche sito' },
+  { id: 'tema-sito', title: 'Tema del sito (feste)' },
   { id: 'gestione-otp', title: 'Gestione OTP' },
   // 'Marketing' rimossa: ora vive in admin > Marketing > Social Links.
   // Il campo `marketing` resta nel snapshot per preservarlo durante save.
@@ -2842,6 +2844,7 @@ export default function CentralinaProTab() {
             {section === 'fuso-orario' && <FusoOrarioSection readOnly={isCauzioniViewOnly} />}
             {/* 22/12/2026: novita', urgenze e notifiche del sito (salvataggio proprio). */}
             {section === 'notifiche-sito' && <NotificheSitoSection readOnly={isCauzioniViewOnly} />}
+            {section === 'tema-sito' && <TemaSitoSection readOnly={isCauzioniViewOnly} />}
             {section === 'emtn' && (
               <>
                 <GlobaleBadge cosa="Le soglie EMTN" />

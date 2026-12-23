@@ -1828,7 +1828,11 @@ export default function NexiTab() {
                                             </div>
                                         </td>
                                         <td className="px-6 py-4">
-                                            {getStatusBadge(tx.status)}
+                                            {(tx.metadata as { type?: string } | null)?.type === 'verifica_carta' && (tx.status === 'completed' || tx.status === 'failed')
+                                                ? <span className={`px-2 py-1 rounded text-xs font-bold border uppercase tracking-wider whitespace-nowrap ${tx.status === 'completed' ? 'bg-green-900/50 text-green-300 border-green-700/50' : 'bg-red-900/50 text-red-300 border-red-700/50'}`}>
+                                                    {tx.status === 'completed' ? 'Carta verificata' : 'Carta rifiutata'}
+                                                  </span>
+                                                : getStatusBadge(tx.status)}
                                         </td>
                                         <td className="px-6 py-4">
                                             <div className="text-sm text-theme-text-primary">

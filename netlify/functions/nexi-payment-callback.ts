@@ -529,7 +529,7 @@ const gestisci = async (event: HandlerEvent, _context: HandlerContext, inCorso: 
         // esce prima della fine non la perde piu' (vedi utils/cartaSuScheda).
         // Rata, cambio carta e link cliente hanno il loro salvataggio.
         if (isSuccess && contractId && (transaction.booking_id || paymentPurpose === 'cauzione')
-            && paymentPurpose !== 'rata' && paymentPurpose !== 'cambio_carta_rate' && paymentPurpose !== 'carta_acconto_ricorrente') {
+            && paymentPurpose !== 'rata' && paymentPurpose !== 'cambio_carta_rate' && paymentPurpose !== 'carta_acconto_ricorrente' && paymentPurpose !== 'verifica_carta_cliente') {
             inCorso.push(salvaCartaDelPagamento(transaction, contractId, operationId, paymentCircuit, paymentPurpose));
         }
 
@@ -593,6 +593,33 @@ const gestisci = async (event: HandlerEvent, _context: HandlerContext, inCorso: 
                     console.log(`[nexi-payment-callback] Piano ${pianoIdCb}: nuova carta ${contractId} (${etichetta || 'senza numero'})`);
                 } catch (e) {
                     console.error('[nexi-payment-callback] Cambio carta rate non applicato:', e);
+                }
+            }
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'carta_verificata' : 'carta_non_verificata' }) };
+        }
+
+        // ── VERIFICA CARTA A 0 EURO DAL CLIENTE (23/12/2026) ──────────────
+        // Clienti > Gestisci > "Link verifica carta": Nexi VERIFY senza addebito.
+        // Riuscita = carta attiva: va sulla scheda cliente. La riga resta
+        // 'completed' / 'failed' (sopra): il tab Nexi la mostra come
+        // "Carta verificata" / "Carta rifiutata".
+        if (paymentPurpose === 'verifica_carta_cliente') {
+            const custVer = transaction.metadata?.customer_id;
+            if (isSuccess && contractId && custVer) {
+                try {
+                    const carta = await leggiCartaNexi(operationId, transaction.order_id, paymentCircuit);
+                    const { data: cust } = await supabase.from('customers_extended').select('id, metadata').eq('id', custVer).maybeSingle();
+                    if (cust) {
+                        await supabase.from('customers_extended').update({
+                            metadata: applyTokenizedCardUpdate(cust.metadata, {
+                                nexi_contract_id: contractId, nexi_contract_updated: new Date().toISOString(), ...carta,
+                            }),
+                            updated_at: new Date().toISOString(),
+                        }).eq('id', cust.id);
+                    }
+                    console.log(`[nexi-payment-callback] Carta verificata per cliente ${custVer}: ${contractId}`);
+                } catch (e) {
+                    console.error('[nexi-payment-callback] Verifica carta cliente non salvata:', e);
                 }
             }
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, status: isSuccess ? 'carta_verificata' : 'carta_non_verificata' }) };

@@ -26,7 +26,7 @@ const VOCI: { k: keyof Interruttori; label: string; aiuto: string }[] = [
   { k: 'manuale', label: 'Notizie scritte qui', aiuto: 'Quelle create con "Nuova notizia" qui sotto.' },
   { k: 'appena_prenotato', label: '"Qualcuno ha appena prenotato..."', aiuto: 'Dalle prenotazioni delle ultime 48 ore (solo il nome dell\'auto).' },
   { k: 'urgenze', label: 'Urgenze dal calendario', aiuto: '"Restano solo 2 giorni liberi", "libera solo dal 12 al 14": prossimi 45 giorni.' },
-  { k: 'push', label: 'Notifiche sul telefono', aiuto: 'Pulsante "Attiva le notifiche" sul sito e invio delle novita a chi le ha attivate e a chi ha l\'app DR7.' },
+  { k: 'push', label: 'Notifiche sul telefono', aiuto: 'Per i clienti iscritti si attivano da sole al primo tocco sul sito (il browser chiede il permesso una volta). Invio delle novita a loro e a chi ha l\'app DR7.' },
 ]
 
 const TIPO_LABEL: Record<string, string> = { auto_nuova: 'Auto nuova', promo: 'Promo', prezzo_giu: 'Prezzo sceso', prevendita: 'Prevendita', manuale: 'Notizia' }

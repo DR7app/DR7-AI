@@ -198,14 +198,18 @@ const FLAGGED_TIME_STYLE: React.CSSProperties = { color: 'white', backgroundColo
 const NORMAL_TIME_STYLE: React.CSSProperties = { color: 'black', backgroundColor: 'white' }
 
 // eslint-disable-next-line react-refresh/only-export-components
-export function buildRentalTimeOptions(dateStr: string | undefined, kind: 'pickup' | 'return') {
+export function buildRentalTimeOptions(dateStr: string | undefined, kind: 'pickup' | 'return', occupato?: (time: string) => boolean) {
   return TIME_OPTIONS.map(o => {
     const ok = isInRentalHours(dateStr, o.value, kind)
+    // 23/12/2026 (direzione): come nel lavaggio, l'ora in cui l'auto scelta e'
+    // gia' prenotata si vede subito nella tendina, senza aprire il calendario.
+    // Resta selezionabile: al salvataggio parte il solito avviso / OTP.
+    const preso = !!(dateStr && occupato && occupato(o.value))
     return {
       value: o.value,
-      label: ok ? o.value : `🔴 ${o.value}  FUORI ORARIO`,
-      style: ok ? NORMAL_TIME_STYLE : FLAGGED_TIME_STYLE,
-      flagged: !ok,
+      label: preso ? `${o.value}  OCCUPATO (auto gia' prenotata)` : ok ? o.value : `🔴 ${o.value}  FUORI ORARIO`,
+      style: ok && !preso ? NORMAL_TIME_STYLE : FLAGGED_TIME_STYLE,
+      flagged: !ok || preso,
     }
   })
 }
@@ -6233,6 +6237,23 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
   // Dettaglio del conflitto slot gia' accettato alla scelta del mezzo
   // (vedi onChange del select veicolo): al Salva non si richiede di nuovo.
   const slotAvvisoAccettatoRef = useRef<string | null>(null)
+  // 23/12/2026 (direzione): ore in cui l'auto scelta e' gia' prenotata, per
+  // segnarle nelle tendine di ritiro e riconsegna (come nel lavaggio). Stesso
+  // motore del salvataggio (isVehicleAvailable, buffer compresi): un istante
+  // e' occupato se cade dentro un'altra prenotazione della stessa auto.
+  const autoOccupataAlle = (dateStr: string | undefined) => {
+    const veicolo = formData.vehicle_id ? vehicles.find(v => v.id === formData.vehicle_id) : undefined
+    if (!veicolo || !dateStr) return undefined
+    const tutte = [...bookings, ...carWashBookings]
+    const cache = new Map<string, boolean>()
+    return (time: string) => {
+      if (!cache.has(time)) {
+        const r = isVehicleAvailable(veicolo, dateStr, dateStr, time, time, tutte, editingId || undefined)
+        cache.set(time, !r.available)
+      }
+      return cache.get(time)!
+    }
+  }
   const [confirmBooking, setConfirmBooking] = useState(false)
 
   async function processBookingSubmission(skipValidation = false, overrideCustomerId?: string) {
@@ -11242,7 +11263,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                         }
                       })
                     }}
-                    options={buildRentalTimeOptions(formData.pickup_date, 'pickup')}
+                    options={buildRentalTimeOptions(formData.pickup_date, 'pickup', autoOccupataAlle(formData.pickup_date))}
                   />
                   {!isInRentalHours(formData.pickup_date, formData.pickup_time, 'pickup') && formData.pickup_time && formData.pickup_date && (
                     <p className="text-xs text-red-400 mt-1 font-semibold">
@@ -11367,7 +11388,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
                       const v = e.target.value
                       setFormData(prev => ({ ...prev, return_time: v }))
                     }}
-                    options={buildRentalTimeOptions(formData.return_date, 'return')}
+                    options={buildRentalTimeOptions(formData.return_date, 'return', autoOccupataAlle(formData.return_date))}
                   />
                   {!isInRentalHours(formData.return_date, formData.return_time, 'return') && formData.return_time && formData.return_date && (
                     <p className="text-xs text-red-400 mt-1 font-semibold">

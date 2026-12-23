@@ -196,7 +196,7 @@ export default function CustomersTab() {
   // 'pagamento' = incasso subito (nexi-pay-by-link). 'preauth' = fondi
   // BLOCCATI sulla carta senza addebito (nexi-create-preauth), con la carta
   // che resta registrata sulla scheda per gli addebiti successivi.
-  const [linkTipo, setLinkTipo] = useState<'pagamento' | 'preauth'>('pagamento')
+  const [linkTipo, setLinkTipo] = useState<'pagamento' | 'preauth' | 'verifica'>('pagamento')
   const [linkOre, setLinkOre] = useState('24')
   const [linkImporto, setLinkImporto] = useState('')
   const [linkDescrizione, setLinkDescrizione] = useState('')
@@ -1208,6 +1208,7 @@ export default function CustomersTab() {
   async function creaLinkPagamentoCliente() {
     const cliente = linkPagamentoCliente
     if (!cliente) return
+    if (linkTipo === 'verifica') { await creaLinkVerificaCarta(); return }
     const importo = parseFloat(String(linkImporto).replace(',', '.'))
     if (!importo || importo <= 0) {
       toast.error('Inserisci un importo valido')
@@ -1267,6 +1268,57 @@ export default function CustomersTab() {
         }
       }
     } catch (e) {
+      toast.error('Creazione link non riuscita')
+    } finally {
+      setCreandoLink(false)
+    }
+  }
+
+  /**
+   * 23/12/2026 (direzione): link a 0 euro che tokenizza la carta solo per
+   * capire se e' attiva. Niente addebito, niente blocco. Carta bloccata o a
+   * zero = Nexi la rifiuta; carta buona = "Carta verificata" nel tab Nexi e
+   * carta salvata sulla scheda. Messaggio Pro 'pro_verifica_carta'.
+   */
+  async function creaLinkVerificaCarta() {
+    const cliente = linkPagamentoCliente
+    if (!cliente) return
+    const telefono = (cliente.phone || '').replace(/\D/g, '')
+    if (!telefono) { toast.error('Il cliente non ha un numero di telefono'); return }
+    const ore = Math.max(1, Math.min(8760, parseInt(linkOre, 10) || 24))
+    setCreandoLink(true)
+    try {
+      const res = await authFetch('/.netlify/functions/nexi-verifica-carta-link', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customerId: cliente.id, expirationHours: ore }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.paymentUrl) { toast.error(json.error || 'Creazione link non riuscita'); return }
+      const url: string = json.paymentUrl
+      const { data: t } = await supabase.from('system_messages').select('message_body, is_enabled').eq('message_key', 'pro_verifica_carta').maybeSingle()
+      const nome = (cliente.full_name || 'Cliente').split(' ')[0]
+      let inviato = false
+      if (t?.message_body && t.is_enabled !== false) {
+        const testo = String(t.message_body)
+          .split('{nome}').join(nome)
+          .split('{nome_cliente}').join(cliente.full_name || 'Cliente')
+          .split('{ore}').join(String(ore))
+          .split('{link}').join(url)
+        const r = await authFetch('/.netlify/functions/send-whatsapp-notification', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customPhone: telefono, customMessage: testo, skipHeader: true, type: 'Verifica carta' }),
+        }).catch(() => null)
+        inviato = !!r && r.ok
+      }
+      if (inviato) {
+        toast.success('Link verifica carta inviato su WhatsApp')
+        setLinkPagamentoCliente(null)
+        setLinkOre('24')
+      } else {
+        try { await navigator.clipboard.writeText(url) } catch { /* sotto */ }
+        toast.error(t?.message_body ? 'Invio non riuscito: link copiato negli appunti' : 'Manca il messaggio "Verifica carta" (migrazione 20261223_verifica_carta.sql): link copiato negli appunti')
+      }
+    } catch {
       toast.error('Creazione link non riuscita')
     } finally {
       setCreandoLink(false)
@@ -2618,9 +2670,11 @@ export default function CustomersTab() {
                       onClick: () => {
                         setLinkTipo('pagamento')
                         setLinkPagamentoCliente(customer)
+
                         setLinkImporto('')
                         setLinkDescrizione('')
                         setLinkOre('24')
+
                       },
                     },
                     {
@@ -2628,8 +2682,18 @@ export default function CustomersTab() {
                       onClick: () => {
                         setLinkTipo('preauth')
                         setLinkPagamentoCliente(customer)
+
                         setLinkImporto('')
                         setLinkDescrizione('')
+                        setLinkOre('24')
+
+                      },
+                    },
+                    {
+                      label: 'Link verifica carta (0 euro)',
+                      onClick: () => {
+                        setLinkTipo('verifica')
+                        setLinkPagamentoCliente(customer)
                         setLinkOre('24')
                       },
                     },
@@ -2772,9 +2836,11 @@ export default function CustomersTab() {
                             onClick: () => {
                               setLinkTipo('pagamento')
                               setLinkPagamentoCliente(customer)
+
                               setLinkImporto('')
                               setLinkDescrizione('')
                               setLinkOre('24')
+
                             },
                           },
                           {
@@ -2786,8 +2852,18 @@ export default function CustomersTab() {
                             onClick: () => {
                               setLinkTipo('preauth')
                               setLinkPagamentoCliente(customer)
+
                               setLinkImporto('')
                               setLinkDescrizione('')
+                              setLinkOre('24')
+
+                            },
+                          },
+                          {
+                            label: 'Link verifica carta (0 euro)',
+                            onClick: () => {
+                              setLinkTipo('verifica')
+                              setLinkPagamentoCliente(customer)
                               setLinkOre('24')
                             },
                           },
@@ -2883,18 +2959,21 @@ export default function CustomersTab() {
           <div className="bg-theme-bg-primary border border-theme-border rounded-2xl w-full max-w-md p-6 space-y-4" onClick={e => e.stopPropagation()}>
             <div>
               <h3 className="text-lg font-bold text-theme-text-primary">
-                {linkTipo === 'preauth' ? 'Link di pre-autorizzazione' : 'Link di pagamento'}
+                {linkTipo === 'verifica' ? 'Link verifica carta (0 euro)' : linkTipo === 'preauth' ? 'Link di pre-autorizzazione' : 'Link di pagamento'}
               </h3>
               <p className="text-xs text-theme-text-muted mt-1">
                 {linkPagamentoCliente.full_name}{linkPagamentoCliente.email ? ` - ${linkPagamentoCliente.email}` : ''}
               </p>
               <p className="text-[11px] text-theme-text-muted mt-2">
-                {linkTipo === 'preauth'
+                {linkTipo === 'verifica'
+                  ? 'Il cliente inserisce la carta: niente addebito e niente fondi bloccati. Se la carta e\' bloccata, scaduta o non valida Nexi la rifiuta. Se e\' buona, nel tab Nexi la riga diventa "Carta verificata" e la carta resta salvata sulla scheda per gli addebiti successivi.'
+                  : linkTipo === 'preauth'
                   ? 'Pre-autorizzazione non legata a una prenotazione: i fondi vengono BLOCCATI sulla carta, non incassati. Il link viene creato e inviato subito al cliente su WhatsApp; a operazione riuscita la carta resta registrata sul cliente per gli addebiti successivi.'
                   : 'Pagamento non legato a una prenotazione. Il link viene creato e inviato subito al cliente su WhatsApp. A pagamento riuscito la carta resta registrata sul cliente per gli addebiti successivi.'}
               </p>
             </div>
 
+            {linkTipo !== 'verifica' && <>
             <div>
               <label className="block text-[11px] font-medium text-theme-text-muted mb-1">Importo (EUR)*</label>
               {/* mai type="number": con la tastiera italiana blocca i decimali */}
@@ -2917,6 +2996,7 @@ export default function CustomersTab() {
                 className="w-full bg-theme-bg-tertiary border border-theme-border rounded-lg px-3 py-2 text-sm text-theme-text-primary focus:border-dr7-gold focus:ring-1 focus:ring-dr7-gold outline-none"
               />
             </div>
+            </>}
             <div>
               <label className="block text-[11px] font-medium text-theme-text-muted mb-1">Validita' del link (ore)</label>
               <input

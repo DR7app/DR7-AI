@@ -2643,6 +2643,8 @@ const PRO_MESSAGE_CATEGORIES: { label: string; templates: ProTemplateDef[] }[] =
       // 22/12/2026: acconti ricorrenti dei dipendenti (Acconti > Acconti ricorrenti).
       { key: 'pro_acconto_ricorrente',       label: 'Acconto Ricorrente (busta paga)', description: 'Al dipendente quando una rata del suo acconto ricorrente viene scalata dallo stipendio (var: {nome}, {importo}, {rata}, {totale_rate}, {causale}, {restano})' },
       { key: 'pro_acconto_ricorrente_carta', label: 'Acconto Ricorrente (carta)',       description: 'Al dipendente quando una rata del suo acconto ricorrente viene addebitata sulla carta (var: {nome}, {importo}, {rata}, {totale_rate}, {causale}, {restano})' },
+      { key: 'pro_acconto_ricorrente_link_carta', label: 'Acconto Ricorrente (link carta)', description: "Al dipendente dopo la firma dell'autorizzazione, per registrare la carta (var: {nome}, {importo}, {totale_rate}, {causale}, {link})" },
+      { key: 'pro_verifica_carta', label: 'Verifica carta (link a 0 euro)', description: 'Clienti > Gestisci > Link verifica carta: il cliente verifica la carta senza addebito (var: {nome}, {nome_cliente}, {link}, {ore})' },
       { key: 'pro_promemoria_timbratura_uscita',  label: 'Promemoria Timbratura Uscita',  description: 'All\'operatore se alla fine del suo orario non ha timbrato l\'uscita (var: {nome}, {ora})' },
       { key: 'pro_uscita_cliente',           label: 'Conferma Transfer Cliente',  description: 'Conferma al cliente della corsa straordinaria / transfer, con nome autista (var: {nome}, {autista}, {veicolo}, {data_ritiro}, {ora_ritiro}, {luogo_ritiro}, {luogo_riconsegna})' },
     ],
