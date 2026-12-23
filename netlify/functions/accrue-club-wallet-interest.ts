@@ -64,8 +64,10 @@ const handler: Handler = async () => {
             // a saldo. Classificazione in ./utils/walletCredit.ts.
             const { data: txs } = await supabase
                 .from('credit_transactions')
-                .select('amount, transaction_type, reference_type')
+                .select('amount, transaction_type, reference_type, created_at')
                 .eq('user_id', userId)
+                .order('created_at', { ascending: true })
+                .limit(10000)
             const principal = computeRealPrincipalEur(currentBalance, txs)
             if (principal <= 0) { skipped++; continue }
 

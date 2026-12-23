@@ -222,7 +222,7 @@ const handler: Handler = async (event) => {
     }
 
     const { action, customer_id, user_id, amount, description, query, nature, overrideId,
-            destinatari, scadenza, servizi, clientOverrideId, invia_messaggio, condizioni } = JSON.parse(event.body || '{}');
+            destinatari, scadenza, servizi, clientOverrideId, invia_messaggio, condizioni, paid_amount } = JSON.parse(event.body || '{}');
 
     switch (action) {
       case 'list_all_balances': {
@@ -583,6 +583,29 @@ const handler: Handler = async (event) => {
         const creditReferenceType = String(nature || '').toLowerCase() === 'bonus'
           ? 'admin_bonus'
           : 'admin_topup';
+        // 23/12/2026 (caso Runchina: 25.700 caricati tutti come incasso, pagati
+        // 10.000): una promo "paghi X, ricevi Y" si scrive in DUE righe, la
+        // parte pagata come incasso e il resto come omaggio. Saldo invariato.
+        const pagatoMisto = isCredit && String(nature || '').toLowerCase() === 'misto'
+          ? Math.round(Number(paid_amount || 0) * 100) / 100 : null;
+        if (pagatoMisto !== null) {
+          if (!(pagatoMisto > 0) || pagatoMisto >= amountEur) {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'La parte pagata deve essere maggiore di 0 e minore del totale' }) };
+          }
+          const omaggio = Math.round((amountEur - pagatoMisto) * 100) / 100;
+          const base = description || 'Credito manuale admin';
+          await serviceSupabase.from('credit_transactions').insert([
+            { user_id: userId, transaction_type: 'credit', amount: pagatoMisto, balance_after: Math.round((newBalance - omaggio) * 100) / 100,
+              description: `${base} - pagato dal cliente`, reference_type: 'admin_topup' },
+            { user_id: userId, transaction_type: 'credit', amount: omaggio, balance_after: newBalance,
+              description: `${base} - omaggio`, reference_type: 'admin_bonus' },
+          ]);
+          return {
+            statusCode: 200,
+            headers,
+            body: JSON.stringify({ success: true, new_balance_cents: Math.round(newBalance * 100) }),
+          };
+        }
         await serviceSupabase.from('credit_transactions').insert({
           user_id: userId,
           transaction_type: isCredit ? 'credit' : 'debit',

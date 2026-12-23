@@ -98,7 +98,11 @@ export default function CustomerWalletTab() {
   // andata a buon fine) oppure un OMAGGIO. Prima non si distingueva: tutto
   // scriveva reference_type='admin_manual', classificato come bonus, quindi una
   // ricarica reale finiva nel bonus e il bonus del pacchetto nel credito reale.
-  const [creditNature, setCreditNature] = useState<'real' | 'bonus'>('real')
+  // 23/12/2026 (caso Runchina): nessuna scelta di partenza. Prima era "Ricarica
+  // reale" gia' selezionata: 25.700 di promo finiti tutti come incasso (e negli
+  // interessi). Ora si sceglie sempre, e la promo ha la sua voce.
+  const [creditNature, setCreditNature] = useState<'real' | 'bonus' | 'misto' | null>(null)
+  const [pagatoMisto, setPagatoMisto] = useState('')
 
   // Recurring
   const [recurringEnabled, setRecurringEnabled] = useState(false)
@@ -374,7 +378,8 @@ export default function CustomerWalletTab() {
     // Il credito una tantum inserito qui è di norma denaro incassato.
     // (La ricarica automatica mensile è sempre un omaggio: la scrive il cron
     // con reference_type 'wallet_auto_recharge', non passa da qui.)
-    setCreditNature('real')
+    setCreditNature(null)
+    setPagatoMisto('')
     setDetailLoading(true)
     setWallet(null)
     setTransactions([])
@@ -540,6 +545,16 @@ export default function CustomerWalletTab() {
       return
     }
 
+    // 23/12/2026: per un credito la natura va scelta, e si conferma cosa fa interessi.
+    if (modalAction === 'credit' && parsedAmount > 0) {
+      if (!creditNature) { toast.error('Scegli la natura del credito: Ricarica reale, Bonus / Omaggio o Promo'); return }
+      const pagato = creditNature === 'misto' ? Math.round(parseFloat(String(pagatoMisto).replace(',', '.')) * 100) / 100 : 0
+      if (creditNature === 'misto' && !(pagato > 0 && pagato < parsedAmount)) { toast.error('Promo: scrivi quanto ha pagato il cliente (meno del totale)'); return }
+      const reale = creditNature === 'real' ? parsedAmount : creditNature === 'misto' ? pagato : 0
+      const omaggio = Math.round((parsedAmount - reale) * 100) / 100
+      if (!window.confirm(`Credito di EUR ${parsedAmount.toFixed(2)} a ${modalCustomer.full_name || 'cliente'}:\n\n- Pagato dal cliente (fa interessi DR7 Club): EUR ${reale.toFixed(2)}\n- Omaggio DR7 (non fa interessi): EUR ${omaggio.toFixed(2)}\n\nConfermi?`)) return
+    }
+
     setActionLoading(true)
     try {
       const data = await apiCall({
@@ -549,7 +564,8 @@ export default function CustomerWalletTab() {
         description: description || undefined,
         // 'real' -> credito reale (capitale, matura interessi DR7 Club)
         // 'bonus' -> omaggio (non è capitale, non matura interessi)
-        nature: modalAction === 'credit' ? creditNature : undefined,
+        nature: modalAction === 'credit' ? (creditNature || undefined) : undefined,
+        paid_amount: modalAction === 'credit' && creditNature === 'misto' ? parseFloat(String(pagatoMisto).replace(',', '.')) : undefined,
         // Presente solo dopo l'autorizzazione della direzione: il server lo
         // rilegge da limitation_overrides, non si fida di questo campo.
         overrideId: overrideDir.activeOverrides.find(o => o.limitationCode === 'wallet.saldo_negativo')?.overrideId,
@@ -1261,9 +1277,28 @@ export default function CustomerWalletTab() {
                     >
                       Bonus / Omaggio
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreditNature('misto')}
+                      className={`flex-1 py-2 px-3 text-sm font-semibold transition-colors ${creditNature === 'misto' ? 'bg-indigo-600 text-white' : 'text-gray-600 bg-gray-50 hover:bg-gray-100'}`}
+                    >
+                      Promo (pagato + omaggio)
+                    </button>
                   </div>
+                  {creditNature === 'misto' && (
+                    <div className="mt-2">
+                      <label className="block text-xs font-medium text-gray-700 mb-1">Di cui pagati dal cliente (EUR)</label>
+                      <input type="text" inputMode="decimal" value={pagatoMisto} onChange={e => setPagatoMisto(e.target.value)} placeholder="es. 10000"
+                        className="w-full px-4 py-2 border border-gray-200 rounded-xl text-gray-900 outline-none focus:border-[#3a6a6a]" />
+                      <p className="mt-1 text-xs text-gray-500">Es. promo "paghi 10.000, ricevi 25.000": importo 25000, pagati 10000. Fanno interessi solo i 10.000, i 15.000 sono omaggio.</p>
+                    </div>
+                  )}
                   <p className="mt-1 text-xs text-gray-500">
-                    {creditNature === 'real'
+                    {creditNature === null
+                      ? 'Scegli sempre: da qui dipende cosa matura gli interessi DR7 Club.'
+                      : creditNature === 'misto'
+                      ? 'Promozione: la parte pagata conta come credito reale (fa interessi), il resto e\' omaggio.'
+                      : creditNature === 'real'
                       ? 'Denaro realmente incassato (bonifico, contanti, recupero di una ricarica non riuscita). Conta come credito reale del cliente e matura gli interessi DR7 Club.'
                       : 'Credito regalato da DR7 (es. ricarica ricorrente assegnata dalla direzione). Compare come Bonus sul profilo del cliente e NON matura interessi.'}
                   </p>
