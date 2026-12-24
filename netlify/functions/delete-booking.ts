@@ -51,6 +51,20 @@ export const handler: Handler = async (event) => {
 
         console.log(`[delete-booking] Attempting to delete booking: ${bookingId}`)
 
+        // 24/12/2026: fotografia per "Ripristina" (storico attivita'): stato
+        // prima dell'eliminazione e cauzioni tolte, cosi' si puo' tornare indietro.
+        const { data: primaRow } = await supabase
+            .from('bookings')
+            .select('status, booking_details')
+            .eq('id', bookingId)
+            .maybeSingle()
+        // Le cauzioni vanno lette PRIMA: il trigger sul cambio di stato ne
+        // cancella gia' una parte appena la prenotazione passa ad annullata.
+        const { data: cauzioniPrima } = await supabase
+            .from('cauzioni')
+            .select('*')
+            .eq('riferimento_contratto_id', bookingId)
+
         // Soft delete: mark as cancelled (preserves booking, contracts, fatture).
         // Aggiungiamo `.select(...)` per CONFERMARE che la riga e' davvero
         // passata a 'cancelled'. Prima il chiamante riceveva "success" anche
@@ -108,7 +122,31 @@ export const handler: Handler = async (event) => {
             .eq('riferimento_contratto_id', bookingId)
             .is('nexi_operation_id', null)
             .is('nexi_order_id', null)
-            .select('id, stato, importo, data_incasso')
+            .select('*')
+        if (primaRow && updatedRow) {
+            const { data: rimaste } = await supabase
+                .from('cauzioni')
+                .select('id')
+                .eq('riferimento_contratto_id', bookingId)
+            const idRimasti = new Set((rimaste || []).map((r: { id: string }) => r.id))
+            const tolte = (cauzioniPrima || []).filter((c: { id: string }) => !idRimasti.has(c.id))
+            const det = (primaRow.booking_details && typeof primaRow.booking_details === 'object') ? primaRow.booking_details : {}
+            const { error: snapErr } = await supabase
+                .from('bookings')
+                .update({
+                    booking_details: {
+                        ...det,
+                        eliminazione: {
+                            at: new Date().toISOString(),
+                            da: authUser?.email || null,
+                            stato_prima: primaRow.status || 'confirmed',
+                            cauzioni_eliminate: tolte,
+                        },
+                    },
+                })
+                .eq('id', bookingId)
+            if (snapErr) console.warn('[delete-booking] Snapshot ripristino warning:', snapErr.message)
+        }
         if (cauzErr) {
             console.warn('[delete-booking] Cauzioni cleanup warning:', cauzErr.message)
         } else if (deletedCauzioni && deletedCauzioni.length > 0) {

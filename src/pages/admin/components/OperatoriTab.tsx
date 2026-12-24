@@ -15,6 +15,7 @@ import { useAdminRole } from '../../../hooks/useAdminRole'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { percorsoStorage } from '../../../utils/percorsoStorage'
 import { authFetch } from '../../../utils/authFetch'
+import RipristinaPrenotazioneButton from '../../../components/admin/RipristinaPrenotazioneButton'
 
 // 2026-05-18: Rilevazione Orari spostata DENTRO Operatori (sub-view).
 // Prima era una top-level tab "Rilevazione Orari" — ora vive insieme
@@ -105,6 +106,7 @@ const ACTION_LABELS: Record<string, string> = {
   create_booking: 'Creazione prenotazione',
   edit_booking: 'Modifica prenotazione',
   delete_booking: 'Eliminazione prenotazione',
+  restore_booking: 'Ripristino prenotazione',
   generate_contract: 'Generazione contratto',
   resend_contract: 'Re-invio contratto',
   generate_fattura: 'Generazione fattura',
@@ -1650,7 +1652,11 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
                                 setExpandedIds(prev => { const n = new Set(prev); if (n.has(log.id)) n.delete(log.id); else n.add(log.id); return n })
                               }} className={`border-b border-theme-border/50 transition-colors ${hasDetails ? 'cursor-pointer hover:bg-theme-bg-hover' : ''}`}>
                                 <td className="py-3 px-3 whitespace-nowrap text-theme-text-secondary align-top">{formatDateTime(log.created_at)}</td>
-                                <td className="py-3 px-3 align-top"><span className="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-dr7-gold/10 text-dr7-gold">{title}</span></td>
+                                <td className="py-3 px-3 align-top"><span className="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-dr7-gold/10 text-dr7-gold">{title}</span>
+                                  {log.action === 'delete_booking' && log.entity_id && (
+                                    <div><RipristinaPrenotazioneButton bookingId={log.entity_id} etichetta={[log.details?.customer, log.details?.vehicle].filter(Boolean).join(' - ')} /></div>
+                                  )}
+                                </td>
                                 <td className="py-3 px-3 text-theme-text-secondary align-top">
                                   {meta && <div className="text-sm">{meta}</div>}
                                   {entityLabel && <div className="text-xs text-theme-text-muted mt-0.5 font-mono">{entityLabel}</div>}

@@ -86,6 +86,8 @@ export function formatAdminLog(log: AdminLogEntry): { title: string; meta: strin
       }
     case 'delete_booking':
       return { title: 'Prenotazione eliminata', meta: joinParts(cust, id && `#${id}`) }
+    case 'restore_booking':
+      return { title: 'Prenotazione ripristinata', meta: joinParts(cust, d.stato && `stato ${d.stato}`, d.cauzioni_ripristinate ? `${d.cauzioni_ripristinate} cauzione/i rimessa/e` : null, id && `#${id}`) }
     case 'extend_booking':
       return {
         title: 'Noleggio esteso',
