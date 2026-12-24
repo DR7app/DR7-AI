@@ -99,10 +99,15 @@ export const handler: Handler = async (event) => {
         // by CarWashBookingsTab and MechanicalBookingTab. Deleted rows
         // are logged so the admin can recover the values from the
         // function logs if needed.
+        // 24/12/2026 (Dessi'): una cauzione con pre-autorizzazione Nexi NON si
+        // cancella: i soldi restano bloccati sulla carta del cliente e serve
+        // la riga per sbloccarli o spostarli su un'altra prenotazione.
         const { data: deletedCauzioni, error: cauzErr } = await supabase
             .from('cauzioni')
             .delete()
             .eq('riferimento_contratto_id', bookingId)
+            .is('nexi_operation_id', null)
+            .is('nexi_order_id', null)
             .select('id, stato, importo, data_incasso')
         if (cauzErr) {
             console.warn('[delete-booking] Cauzioni cleanup warning:', cauzErr.message)
