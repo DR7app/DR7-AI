@@ -1,4 +1,5 @@
 import type { Handler } from "@netlify/functions";
+import { descriviCauzioneVeicolo } from "./utils/cauzioneVeicolo";
 import { createClient } from "@supabase/supabase-js";
 import { resolveKeyForContext } from "./utils/messageTemplates";
 import { resolveVehicleName } from "./utils/resolveVehicleName";
@@ -139,6 +140,10 @@ const handler: Handler = async (event) => {
       if (depositAmount && Number(depositAmount) > 0) {
         cauzioneText = `${Number(depositAmount).toFixed(2)}`;
       }
+    }
+    {
+      const veicolo = descriviCauzioneVeicolo(booking.booking_details);
+      if (veicolo && depositOption !== "no_deposit") cauzioneText = cauzioneText ? `${cauzioneText} + ${veicolo}` : veicolo;
     }
 
     // Resolve dates/times for variable substitution

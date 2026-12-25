@@ -8,6 +8,7 @@ import Button from './Button'
 import NewClientModal from './NewClientModal'
 import { logger } from '../../../utils/logger'
 import { authFetch } from '../../../utils/authFetch'
+import { logAdminAction } from '../../../utils/logAdminAction'
 import { invalidateCustomersCache } from '../../../utils/customersCache'
 import { loadCached } from '../../../utils/dataCache'
 import { fetchAllRows } from '../../../utils/fetchAllRows'
@@ -1175,6 +1176,10 @@ export default function CustomersTab() {
       }
 
       logger.log('[handleDelete] Success! Removing from state. Current allCustomers count:', allCustomers.length)
+      {
+        const c = allCustomers.find(x => x.id === id)
+        logAdminAction('delete_customer', 'customer', id, { customer: c?.full_name || null, email: c?.email || null })
+      }
 
       // La lista in cache non sa niente di questa scrittura: senza
       // invalidarla, uscire dalla tab e rientrarci entro la finestra breve
@@ -1974,6 +1979,10 @@ export default function CustomersTab() {
       // invalidarla, uscire dalla tab e rientrarci entro la finestra breve
       // rimetterebbe a video i clienti appena eliminati.
       invalidateCustomersCache()
+
+      for (const c of allCustomers.filter(x => selectedCustomerIds.has(x.id) && !x.id.startsWith('temp-'))) {
+        logAdminAction('delete_customer', 'customer', c.id, { customer: c.full_name || null, email: c.email || null, multipla: true })
+      }
 
       // Remove deleted customers from local state
       setAllCustomers(prev => prev.filter(c => !selectedCustomerIds.has(c.id)))

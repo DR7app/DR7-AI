@@ -6,6 +6,42 @@ import { requireAuth } from './require-auth'
 const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
+// Copia completa delle schede da eliminare: scheda, vecchia tabella customers,
+// messaggi di compleanno e id delle cauzioni collegate.
+async function salvaNelCestino(
+  db: ReturnType<typeof createClient>,
+  ids: string[],
+  eliminatoDa: string | null,
+): Promise<{ errore: string | null; compleanni: number }> {
+  if (ids.length === 0) return { errore: null, compleanni: 0 };
+  const { data: schede, error: e1 } = await db.from("customers_extended").select("*").in("id", ids);
+  if (e1) return { errore: e1.message, compleanni: 0 };
+  const { data: vecchie } = await db.from("customers").select("*").in("id", ids);
+  const { data: compleanni } = await db.from("birthday_messages").select("*").in("customer_id", ids);
+  const { data: cauzioni } = await db.from("cauzioni").select("id, cliente_id").in("cliente_id", ids);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const righe = (schede || []).map((c: any) => ({
+    tipo: "cliente",
+    entity_id: c.id,
+    etichetta: [c.nome, c.cognome].filter(Boolean).join(" ") || c.ragione_sociale || c.denominazione || c.email || null,
+    eliminato_da: eliminatoDa,
+    dati: {
+      cliente: c,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      customers: (vecchie || []).filter((v: any) => v.id === c.id),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      birthday_messages: (compleanni || []).filter((m: any) => m.customer_id === c.id),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      cauzioni_ids: (cauzioni || []).filter((z: any) => z.cliente_id === c.id).map((z: any) => z.id),
+    },
+  }));
+  if (righe.length === 0) return { errore: null, compleanni: 0 };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error: e2 } = await (db.from("elementi_eliminati") as any).insert(righe);
+  if (e2) return { errore: e2.message, compleanni: 0 };
+  return { errore: null, compleanni: (compleanni || []).length };
+}
+
 const handler: Handler = async (event) => {
   // CORS headers
   const headers = {
@@ -28,7 +64,7 @@ const handler: Handler = async (event) => {
   }
 
   // Require authentication
-  const { error: authErr } = await requireAuth(event)
+  const { user: authUser, error: authErr } = await requireAuth(event)
   if (authErr) return authErr
 
   if (!supabaseUrl || !supabaseServiceKey) {
@@ -72,79 +108,20 @@ const handler: Handler = async (event) => {
         };
       }
 
-      // First delete related records (before cascade might not work)
-      console.log("[manage-customer] Deleting birthday_messages for:", customerId);
-      const { error: birthdayError, count: birthdayCount } = await supabaseAdmin
-        .from("birthday_messages")
-        .delete()
-        .eq("customer_id", customerId)
-        .select();
-
-      if (birthdayError) {
-        console.error("Error deleting birthday_messages:", birthdayError);
-      } else {
-        console.log("[manage-customer] Deleted birthday_messages count:", birthdayCount);
+      // 25/12/2026 (direzione): prima di eliminare si salva una copia completa
+      // nel cestino (elementi_eliminati), da cui "Ripristina" nello storico la
+      // rimette. Senza copia non si elimina. Prenotazioni, fatture, contratti e
+      // cauzioni NON si toccano piu': le cauzioni perdono solo il cliente
+      // (ON DELETE SET NULL) e il ripristino lo rimette.
+      const copia = await salvaNelCestino(supabaseAdmin, [customerId], authUser?.email || null);
+      if (copia.errore) {
+        return {
+          statusCode: 500,
+          headers,
+          body: JSON.stringify({ error: "Eliminazione bloccata: non riesco a salvare la copia per il ripristino (" + copia.errore + ")" }),
+        };
       }
-
-      console.log("[manage-customer] Deleting customer_memberships for:", customerId);
-      const { error: membershipError } = await supabaseAdmin
-        .from("customer_memberships")
-        .delete()
-        .eq("client_id", customerId);
-
-      if (membershipError) {
-        console.error("Error deleting customer_memberships:", membershipError);
-      }
-
-      // Cascade delete bookings and their children
-      console.log("[manage-customer] Finding bookings for customer:", customerId);
-      const { data: customerBookings } = await supabaseAdmin
-        .from("bookings")
-        .select("id")
-        .eq("customer_id", customerId);
-
-      if (customerBookings && customerBookings.length > 0) {
-        const bookingIds = customerBookings.map(b => b.id);
-        console.log("[manage-customer] Found", bookingIds.length, "bookings, deleting children...");
-
-        // Delete children of each booking
-        const { error: fattureError } = await supabaseAdmin
-          .from("fatture")
-          .delete()
-          .in("booking_id", bookingIds);
-        if (fattureError) console.warn("[manage-customer] Fatture deletion warning:", fattureError.message);
-
-        const { error: contractsError } = await supabaseAdmin
-          .from("contracts")
-          .delete()
-          .in("booking_id", bookingIds);
-        if (contractsError) console.warn("[manage-customer] Contracts deletion warning:", contractsError.message);
-
-        const { error: cauzioniError } = await supabaseAdmin
-          .from("cauzioni")
-          .delete()
-          .in("booking_id", bookingIds);
-        if (cauzioniError) console.warn("[manage-customer] Cauzioni deletion warning:", cauzioniError.message);
-
-        // Delete bookings
-        const { error: bookingsError } = await supabaseAdmin
-          .from("bookings")
-          .delete()
-          .in("id", bookingIds);
-        if (bookingsError) {
-          console.error("Error deleting bookings:", bookingsError);
-        } else {
-          console.log("[manage-customer] Deleted", bookingIds.length, "bookings");
-        }
-      }
-
-      // Delete cauzioni linked directly to this customer (via cliente_id FK)
-      console.log("[manage-customer] Deleting cauzioni by cliente_id for:", customerId);
-      const { error: cauzioniDirectError } = await supabaseAdmin
-        .from("cauzioni")
-        .delete()
-        .eq("cliente_id", customerId);
-      if (cauzioniDirectError) console.warn("[manage-customer] Cauzioni (by cliente_id) deletion warning:", cauzioniDirectError.message);
+      const birthdayCount = copia.compleanni;
 
       // Delete from customers_extended
       console.log("[manage-customer] Deleting from customers_extended:", customerId);
@@ -270,43 +247,14 @@ const handler: Handler = async (event) => {
       const realIds = customerIds.filter((id: string) => !id.startsWith("temp-"));
 
       if (realIds.length > 0) {
-        // Find all bookings for these customers
-        const { data: allBookings } = await supabaseAdmin
-          .from("bookings")
-          .select("id")
-          .in("customer_id", realIds);
-
-        if (allBookings && allBookings.length > 0) {
-          const bookingIds = allBookings.map(b => b.id);
-          console.log("[manage-customer] Bulk delete: Found", bookingIds.length, "bookings, deleting children...");
-
-          // Delete children of each booking
-          const { error: fattureError } = await supabaseAdmin
-            .from("fatture")
-            .delete()
-            .in("booking_id", bookingIds);
-          if (fattureError) console.warn("[manage-customer] Bulk fatture deletion warning:", fattureError.message);
-
-          const { error: contractsError } = await supabaseAdmin
-            .from("contracts")
-            .delete()
-            .in("booking_id", bookingIds);
-          if (contractsError) console.warn("[manage-customer] Bulk contracts deletion warning:", contractsError.message);
-
-          const { error: cauzioniError } = await supabaseAdmin
-            .from("cauzioni")
-            .delete()
-            .in("booking_id", bookingIds);
-          if (cauzioniError) console.warn("[manage-customer] Bulk cauzioni deletion warning:", cauzioniError.message);
-
-          // Delete bookings
-          await supabaseAdmin.from("bookings").delete().in("id", bookingIds);
+        const copia = await salvaNelCestino(supabaseAdmin, realIds, authUser?.email || null);
+        if (copia.errore) {
+          return {
+            statusCode: 500,
+            headers,
+            body: JSON.stringify({ error: "Eliminazione bloccata: non riesco a salvare la copia per il ripristino (" + copia.errore + ")" }),
+          };
         }
-
-        await supabaseAdmin.from("birthday_messages").delete().in("customer_id", realIds);
-        await supabaseAdmin.from("customer_memberships").delete().in("client_id", realIds);
-        // Delete cauzioni linked directly to these customers (via cliente_id FK)
-        await supabaseAdmin.from("cauzioni").delete().in("cliente_id", realIds);
         await supabaseAdmin.from("customers_extended").delete().in("id", realIds);
         await supabaseAdmin.from("customers").delete().in("id", realIds);
       }

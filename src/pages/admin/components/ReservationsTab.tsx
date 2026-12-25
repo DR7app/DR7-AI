@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { testoCauzione } from '../../../utils/cauzioneVeicolo'
 import { useStatoTab, statoPronto } from '../../../utils/statoTab'
 import { ScheletroPagina, ScheletroTesto } from '../../../components/Scheletro'
 import toast from 'react-hot-toast'
@@ -8854,7 +8855,7 @@ export default function ReservationsTab({ initialData, onDataConsumed, viewMode 
             '{dropoff_time}': dropoffD.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }),
             '{pickup_location}': pickupLocationLabel || '',
             '{insurance}': insuranceDisplayName,
-            '{deposit}': parseFloat(formData.deposit) > 0 ? `€${parseFloat(formData.deposit).toFixed(2)}` : '€0',
+            '{deposit}': testoCauzione(parseFloat(formData.deposit) || 0, insertedBooking?.booking_details || (formData.cauzione_auto ? { cauzione_auto: true, cauzione_veicolo: { brand: formData.cauzione_targa_brand, model: formData.cauzione_targa_model, targa: formData.cauzione_targa } } : null), (n) => `€${n.toFixed(2)}`),
             '{km_info}': (() => {
               // 1. Form says unlimited → Illimitati
               if (formData.unlimited_km) return 'Illimitati'

@@ -1,4 +1,5 @@
 import { getEmailFrom } from './utils/emailFrom';
+import { testoCauzione } from './utils/cauzioneVeicolo';
 import type { Handler, HandlerResponse } from "@netlify/functions";
 import { createClient } from "@supabase/supabase-js";
 import { getMessageTemplate, resolveKeyForContext } from './utils/messageTemplates';
@@ -870,11 +871,9 @@ const inviaUno: Handler = async (event) => {
           // niente "(supplemento €X,XX)". Il surcharge e' gia' contato
           // nel totale visualizzato a parte.
           vars.deposit = 'Senza cauzione';
-        } else if (depAmount > 0) {
-          const statusLbl = depStatus === 'incassata' ? 'Pagata' : 'Da saldare';
-          vars.deposit = `€${depAmount.toFixed(2)} - ${statusLbl}`;
         } else {
-          vars.deposit = '€0';
+          const statusLbl = depStatus === 'incassata' ? 'Pagata' : 'Da saldare';
+          vars.deposit = testoCauzione(depAmount, booking.booking_details, (n) => `€${n.toFixed(2)} - ${statusLbl}`);
         }
 
         // KM info for template — same logic as contract

@@ -186,6 +186,8 @@ export function formatAdminLog(log: AdminLogEntry): { title: string; meta: strin
       return { title: 'Cliente modificato', meta: cust || id }
     case 'delete_customer':
       return { title: 'Cliente eliminato', meta: cust || id }
+    case 'restore_customer':
+      return { title: 'Cliente ripristinato', meta: joinParts(cust, d.cauzioni ? `${d.cauzioni} cauzione/i ricollegata/e` : null) }
     case 'update_customer_status':
       return { title: 'Stato cliente aggiornato', meta: joinParts(cust, d.status) }
 

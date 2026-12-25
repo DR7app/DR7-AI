@@ -15,6 +15,7 @@ import { useAdminRole } from '../../../hooks/useAdminRole'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { percorsoStorage } from '../../../utils/percorsoStorage'
 import { authFetch } from '../../../utils/authFetch'
+import RipristinaClienteButton from '../../../components/admin/RipristinaClienteButton'
 import RipristinaPrenotazioneButton from '../../../components/admin/RipristinaPrenotazioneButton'
 
 // 2026-05-18: Rilevazione Orari spostata DENTRO Operatori (sub-view).
@@ -107,6 +108,7 @@ const ACTION_LABELS: Record<string, string> = {
   edit_booking: 'Modifica prenotazione',
   delete_booking: 'Eliminazione prenotazione',
   restore_booking: 'Ripristino prenotazione',
+  restore_customer: 'Ripristino cliente',
   generate_contract: 'Generazione contratto',
   resend_contract: 'Re-invio contratto',
   generate_fattura: 'Generazione fattura',
@@ -1655,6 +1657,9 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
                                 <td className="py-3 px-3 align-top"><span className="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-dr7-gold/10 text-dr7-gold">{title}</span>
                                   {log.action === 'delete_booking' && log.entity_id && (
                                     <div><RipristinaPrenotazioneButton bookingId={log.entity_id} etichetta={[log.details?.customer, log.details?.vehicle].filter(Boolean).join(' - ')} /></div>
+                                  )}
+                                  {log.action === 'delete_customer' && log.entity_id && (
+                                    <div><RipristinaClienteButton customerId={log.entity_id} etichetta={log.details?.customer || undefined} /></div>
                                   )}
                                 </td>
                                 <td className="py-3 px-3 text-theme-text-secondary align-top">
