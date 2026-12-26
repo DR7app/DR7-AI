@@ -57,13 +57,32 @@ function joinParts(...parts: Array<string | undefined | null | false>): string {
 
 // Maps action → human-readable summary line. Returns both a title and an optional
 // recipient/meta line. Meant to replace the generic "customer: X, amount: Y" render.
+// Le azioni fuori dalla lista del database arrivano come edit_booking con
+// l'azione vera in details._subaction (logAdminAction): se quella ha una sua
+// riga, si mostra quella; altrimenti resta come prima.
 export function formatAdminLog(log: AdminLogEntry): { title: string; meta: string } {
+  const sub = log.details?._subaction
+  if (log.action === 'edit_booking' && typeof sub === 'string' && sub !== 'edit_booking') {
+    const r = formatAzione({ ...log, action: sub })
+    if (r) return r
+  }
+  return formatAzione(log) || {
+    title: log.action.replace(/_/g, ' '),
+    meta: Object.entries(log.details || {}).slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(' · '),
+  }
+}
+
+function formatAzione(log: AdminLogEntry): { title: string; meta: string } | null {
   const d = log.details || {}
   const id = shortId(log.entity_id)
   const cust = customer(d)
   const ph = phone(d)
 
   switch (log.action) {
+    case 'ripristino':
+      return { title: 'Ripristino', meta: joinParts(NOMI_TABELLE[d.tabella] || d.tabella, d.etichetta) }
+    case 'eliminazione':
+      return { title: 'Eliminazione', meta: joinParts(NOMI_TABELLE[d.tabella] || d.tabella, d.etichetta) }
     case 'login':
       return { title: 'Accesso al pannello', meta: d.email || '' }
 
@@ -311,12 +330,26 @@ export function formatAdminLog(log: AdminLogEntry): { title: string; meta: strin
       }
 
     default:
-      // Unknown action: show action + whatever keys exist
-      return {
-        title: log.action.replace(/_/g, ' '),
-        meta: Object.entries(d).slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(' · '),
-      }
+      return null
   }
+}
+
+// Nomi leggibili delle tabelle per le eliminazioni salvate nel cestino.
+export const NOMI_TABELLE: Record<string, string> = {
+  bookings: 'Prenotazione', fatture: 'Fattura', contracts: 'Contratto', cauzioni: 'Cauzione',
+  preventivi: 'Preventivo', noleggio_preventivi: 'Preventivo noleggio', noleggio_catalog: 'Catalogo noleggio',
+  noleggio_tour_departures: 'Partenza tour', fornitore_documents: 'Documento fornitore',
+  fornitore_categorie: 'Categoria fornitori', fornitori: 'Fornitore', timesheet_entries: 'Timbratura',
+  timesheet_day_notes: 'Nota giornata', system_messages: 'Messaggio di sistema',
+  system_message_variables: 'Variabile messaggi', report_spese: 'Spesa', straordinari_decisioni: 'Decisione straordinari',
+  vehicle_maintenance_log: 'Manutenzione veicolo', operatori_orari: 'Orario operatore', investitori: 'Investitore',
+  investitori_versamenti: 'Versamento investitore', acconti_giornalieri: 'Acconto', acconti_ricorrenti: 'Acconto ricorrente',
+  inv_articoli: 'Articolo magazzino', customer_documents: 'Documento cliente', car_wash_services: 'Servizio lavaggio',
+  movimenti_aerei: 'Movimento aereo', wallet_crediti_vincolati: 'Credito vincolato', ticket_recipients: 'Destinatario ticket',
+  tickets: 'Ticket', prevendite: 'Prevendita', prevendite_clienti: 'Prevendita cliente', promozioni: 'Promozione',
+  signature_requests: 'Richiesta firma', immondizia_calendario: 'Calendario rifiuti', booking_rate_piani: 'Piano rate',
+  report_overrides: 'Correzione report', dr7_club_rettifiche_spesa: 'Rettifica spesa Club', discount_codes: 'Codice sconto',
+  vehicles: 'Veicolo', admins: 'Operatore', operatori_persone: 'Persona operatore', cliente: 'Cliente',
 }
 
 // Concise entity label shown under the action — e.g. "prenotazione #abc12345"

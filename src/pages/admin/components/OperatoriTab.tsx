@@ -15,6 +15,8 @@ import { useAdminRole } from '../../../hooks/useAdminRole'
 import DateRangeFilter from '../../../components/DateRangeFilter'
 import { percorsoStorage } from '../../../utils/percorsoStorage'
 import { authFetch } from '../../../utils/authFetch'
+import CestinoView from './CestinoView'
+import RipristinaEliminatoButton from '../../../components/admin/RipristinaEliminatoButton'
 import RipristinaClienteButton from '../../../components/admin/RipristinaClienteButton'
 import RipristinaPrenotazioneButton from '../../../components/admin/RipristinaPrenotazioneButton'
 
@@ -272,7 +274,7 @@ function previousMonthRange(): { from: string; to: string } {
 
 const AGG_HARD_LIMIT = 5000  // cap aggregation fetch to avoid OOM
 
-type OperatoriView = 'dashboard' | 'rilevazione' | 'payroll' | 'audit' | 'contratti' | 'storico' | 'acconti'
+type OperatoriView = 'dashboard' | 'rilevazione' | 'payroll' | 'audit' | 'contratti' | 'storico' | 'acconti' | 'cestino'
 
 function OperatoriViewSwitch({ view, setView, canSeePayroll, canManageOperators, canSeeOperatori = true, canSeeAcconti = true }: { view: OperatoriView; setView: (v: OperatoriView) => void; canSeePayroll: boolean; canManageOperators: boolean; canSeeOperatori?: boolean; canSeeAcconti?: boolean }) {
   const LABELS: Record<OperatoriView, string> = {
@@ -283,6 +285,7 @@ function OperatoriViewSwitch({ view, setView, canSeePayroll, canManageOperators,
     audit: 'Gestione & Permessi',
     storico: 'Storico',
     acconti: 'Acconti',
+    cestino: 'Cestino',
   }
   // 2026-06-05: "Buste Paga" visibile SOLO ai ruoli autorizzati alle paghe
   // (direzione / developer / stipendio-editor). I lavaggisti (car wash) e gli
@@ -291,7 +294,7 @@ function OperatoriViewSwitch({ view, setView, canSeePayroll, canManageOperators,
   // 2026-08-18 (richiesta direzione): "Gestione & Permessi" e "Storico" sono
   // roba di amministrazione — permessi, ruoli, archiviazione, ex operatori. Un
   // operatore non deve nemmeno vederle nella barra.
-  const VIEWS = (['dashboard', 'rilevazione', 'payroll', 'contratti', 'acconti', 'audit', 'storico'] as const)
+  const VIEWS = (['dashboard', 'rilevazione', 'payroll', 'contratti', 'acconti', 'audit', 'storico', 'cestino'] as const)
     .filter(v => v !== 'payroll' || canSeePayroll)
     .filter(v => (v !== 'audit' && v !== 'storico') || canManageOperators)
     .filter(v => v === 'acconti' ? canSeeAcconti : canSeeOperatori)
@@ -384,6 +387,14 @@ export default function OperatoriTab({ vistaIniziale }: { vistaIniziale?: Operat
       <div className="space-y-3">
         <OperatoriViewSwitch view={effectiveView} setView={setView} canSeePayroll={canSeePayroll} canManageOperators={canManageOperators} canSeeAcconti={canSeeAcconti} />
         <ContrattiOperatoreView />
+      </div>
+    )
+  }
+  if (effectiveView === 'cestino') {
+    return (
+      <div className="space-y-3">
+        <OperatoriViewSwitch view={effectiveView} setView={setView} canSeePayroll={canSeePayroll} canManageOperators={canManageOperators} canSeeAcconti={canSeeAcconti} />
+        <CestinoView />
       </div>
     )
   }
@@ -1657,6 +1668,9 @@ function AuditLogView({ archived = false }: { archived?: boolean }) {
                                 <td className="py-3 px-3 align-top"><span className="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-dr7-gold/10 text-dr7-gold">{title}</span>
                                   {log.action === 'delete_booking' && log.entity_id && (
                                     <div><RipristinaPrenotazioneButton bookingId={log.entity_id} etichetta={[log.details?.customer, log.details?.vehicle].filter(Boolean).join(' - ')} /></div>
+                                  )}
+                                  {log.details?._subaction === 'eliminazione' && log.details?.cestino_id && (
+                                    <div><RipristinaEliminatoButton cestinoId={log.details.cestino_id} etichetta={log.details.etichetta || undefined} tipo={log.details.tabella} /></div>
                                   )}
                                   {log.action === 'delete_customer' && log.entity_id && (
                                     <div><RipristinaClienteButton customerId={log.entity_id} etichetta={log.details?.customer || undefined} /></div>
